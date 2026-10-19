@@ -95,13 +95,23 @@ export default function App() {
   // to a team (lead via env, member via Firestore). Their team's member list
   // then BECOMES the roster (CFG.teamEmails overlay) — every page shows that
   // team's data. No team → landing page. Feature off → env roster as always.
-  const [membership, setMembership] = useState(() => (teamsEnabled() ? null : { off: true }))
+  const [membership, setMembership] = useState(null)
   useEffect(() => {
     ssoStatus().then((st) => setJiraAccess(st.sso || st.jiraToken !== false))
   }, [])
   useEffect(() => {
-    if (!teamsEnabled() || !auth.user) return
+    // Teams may come from the FIREBASE config overlay (TEAMS/TEAM_LEADS are
+    // team-config fields now, so one Settings save turns teams on for every
+    // member — a member without TEAMS in their local .env used to run
+    // teams-off and write unstamped docs). Wait for the overlay before
+    // deciding whether teams are enabled.
+    if (!cfgReady) return
+    if (!teamsEnabled() || !auth.user) {
+      setMembership({ off: true })
+      return
+    }
     let on = true
+    setMembership(null) // re-arm the gate while (re)resolving
     resolveMembership(auth.user.email)
       .then((m) => {
         if (!on) return
@@ -128,7 +138,7 @@ export default function App() {
     return () => {
       on = false
     }
-  }, [auth.user])
+  }, [auth.user, cfgReady])
   useEffect(() => {
     if (!firebaseEnabled || !auth.user) return
     let on = true

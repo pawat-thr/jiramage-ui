@@ -90,6 +90,16 @@ describe('applyTeamConfig — the 4 precedence rules', () => {
   })
 })
 
+describe('TEAMS from the shared Firebase config', () => {
+  it('overlay enables teams for every member, normalized to lowercase', () => {
+    // a member whose local .env has no TEAMS used to run teams-off and write
+    // unstamped (invisible) docs — the Firebase value now covers everyone
+    applyTeamConfig({ TEAMS: 'MP, AoA', TEAM_LEADS: 'Pawat.T@x.co, lead2@x.co' })
+    expect(CFG.teams).toEqual(['mp', 'aoa'])
+    expect(CFG.teamLeads).toEqual(['pawat.t@x.co', 'lead2@x.co'])
+  })
+})
+
 describe('per-team config fields', () => {
   it('storeKeyOf: team key only for perTeam fields with a team active', () => {
     const project = CONFIG_FIELDS.find((f) => f.env === 'JIRA_PROJECT')

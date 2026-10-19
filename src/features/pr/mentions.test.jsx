@@ -58,6 +58,23 @@ describe('MentionTextarea', () => {
     expect(ta).toHaveValue(`hey @${me} `)
   })
 
+  it('live search merges Jira-wide users into the dropdown and reports the pick', async () => {
+    const picks = []
+    const search = async () => [{ id: 'acc-1', name: 'outside.user', email: 'acc-1', display: 'Outside User' }]
+    function SearchHarness() {
+      const [v, setV] = useState('')
+      return <MentionTextarea value={v} setValue={setV} onPost={() => {}} className="x" placeholder="s" search={search} onPick={(o) => picks.push(o)} />
+    }
+    render(<SearchHarness />)
+    const ta = screen.getByPlaceholderText('s')
+    await userEvent.type(ta, '@ou') // no team member matches — only the remote hit
+    const option = await screen.findByRole('button', { name: /@outside\.user/ }, { timeout: 2000 })
+    expect(option.textContent).toContain('Outside User') // display name shown beside the token
+    await userEvent.click(option)
+    expect(ta).toHaveValue('@outside.user ')
+    expect(picks[0]).toMatchObject({ id: 'acc-1', name: 'outside.user' })
+  })
+
   it('Escape closes the dropdown', async () => {
     render(<Harness />)
     const ta = screen.getByPlaceholderText('c')

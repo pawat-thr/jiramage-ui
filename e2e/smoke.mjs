@@ -163,6 +163,25 @@ try {
     await page.keyboard.press('Escape')
     await sleep(300)
     ok('issue detail overlay closes on Esc', await page.evaluate(() => !document.querySelector('[role="dialog"]')))
+
+    // reassign modal: quick-assign shortcuts render (READ-only — we never
+    // click an assign action, so nothing is written to Jira)
+    const hasAssign = await page.evaluate(() => {
+      const b = [...document.querySelectorAll('button')].find((x) => x.textContent.trim() === 'assign')
+      if (b) b.click()
+      return !!b
+    })
+    if (!hasAssign) {
+      console.log('  [skip] reassign shortcuts — no assign button right now')
+    } else {
+      await page.waitForFunction(
+        () => /Assign to me|Reporter of this card/.test(document.body.textContent),
+        { timeout: 30000 },
+      )
+      ok('reassign modal shows quick-assign shortcuts', true)
+      await page.keyboard.press('Escape')
+      await sleep(300)
+    }
   }
 
   // ---- settings ----

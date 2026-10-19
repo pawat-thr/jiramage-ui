@@ -3,7 +3,7 @@ import StatusBadge from '../../components/common/StatusBadge.jsx'
 import Spinner from '../../components/common/Spinner.jsx'
 import AdfContent from './AdfContent.jsx'
 import { releaseNames } from './releaseNames.js'
-import { fetchIssueDetail, fetchSubtasks, addComment, setPoints, uploadAttachments, resolveAccountIds, browseUrl, MENTION_RE } from '../../services/jiraApi.js'
+import { fetchIssueDetail, fetchSubtasks, addComment, setPoints, uploadAttachments, resolveAccountIds, searchUsers, jiraMentionToken, browseUrl, MENTION_RE } from '../../services/jiraApi.js'
 import { MentionTextarea } from '../pr/mentions.jsx'
 import { ssoFlags } from '../../services/ssoClient.js'
 import { shortName, emailUsername } from '../../utils/format.js'
@@ -239,7 +239,9 @@ export default function StoryDetail({ storyKey, onBack, hideBack = false, backLa
         </div>
       )}
 
-      <div className={`${card} p-5`}>
+      {/* overflow-visible!: the mention dropdown pops ABOVE the composer and
+          must not be clipped by the card (same fix as PrDetail's comments) */}
+      <div className={`${card} overflow-visible! p-5`}>
         <h3 className="text-sm font-semibold">
           Comments <span className="text-muted">({comments.length})</span>
         </h3>
@@ -337,13 +339,24 @@ function PointsEditor({ issueKey, value, onSaved }) {
   )
 }
 
-// Everyone @mentionable in a Jira comment: the team roster (with Teamage
-// active this is the signed-in user's whole team, QA folks included).
+// Instant @mention suggestions in a Jira comment: the team roster. ANY Jira
+// user is still mentionable — typing 2+ letters live-searches all of Jira
+// (searchJiraUsers below) and those results join the dropdown.
 const mentionCandidates = () => {
   const seen = new Set()
   return [...teamMembers()]
     .filter((e) => !seen.has(e.toLowerCase()) && seen.add(e.toLowerCase()))
     .map((email) => ({ email, name: emailUsername(email) }))
+}
+
+// Live Jira-wide user search for the mention dropdown (apps/bots and
+// deactivated accounts excluded). `email` only keys the avatar.
+const searchJiraUsers = async (q) => {
+  const users = await searchUsers(q)
+  return (users || [])
+    .filter((u) => u.active !== false && (!u.accountType || u.accountType === 'atlassian'))
+    .map((u) => ({ id: u.accountId, name: jiraMentionToken(u), email: u.emailAddress || u.accountId, display: u.displayName }))
+    .filter((u) => u.name)
 }
 
 // Comment composer — works on EVERY issue type; posts as the API-token user.
@@ -357,6 +370,9 @@ function CommentBox({ issueKey, onPosted }) {
   const [err, setErr] = useState(null)
   const fileRef = useRef(null)
   const candidates = mentionCandidates()
+  // accountIds of non-team users picked from the live-search dropdown,
+  // keyed by lowercase token — saves re-searching them at post time.
+  const picked = useRef({})
 
   const addFiles = (list) => {
     const imgs = [...list].filter((f) => f.type.startsWith('image/'))
@@ -374,13 +390,24 @@ function CommentBox({ issueKey, onPosted }) {
         const uploaded = await uploadAttachments(issueKey, files)
         images = uploaded.map((a) => ({ filename: a.filename, url: a.content }))
       }
-      // 2) @names → accountIds (only names that match a known member)
+      // 2) @names → accountIds: team roster first, then dropdown picks, then
+      //    a last-chance exact Jira lookup for names typed without picking
       const names = [...new Set([...text.matchAll(MENTION_RE)].map((m) => m[1].toLowerCase()))]
       const hit = candidates.filter((c) => names.includes(c.name.toLowerCase()))
       const ids = hit.length ? await resolveAccountIds(hit.map((c) => c.email)) : {}
       const mentions = Object.fromEntries(
         hit.filter((c) => ids[c.email]).map((c) => [c.name.toLowerCase(), { id: ids[c.email] }]),
       )
+      for (const n of names) {
+        if (mentions[n]) continue
+        if (picked.current[n]) {
+          mentions[n] = picked.current[n]
+          continue
+        }
+        const users = await searchUsers(n).catch(() => [])
+        const u = (users || []).find((x) => jiraMentionToken(x) === n)
+        if (u?.accountId) mentions[n] = { id: u.accountId }
+      }
       // 3) post — if Jira rejects the embedded media, repost with 📎 references
       try {
         await addComment(issueKey, text.trim(), { mentions, images })
@@ -403,12 +430,16 @@ function CommentBox({ issueKey, onPosted }) {
     <div className="mt-4 border-t border-line pt-4">
       <MentionTextarea
         className="min-h-16 w-full resize-y rounded-xl border border-line bg-field px-3.5 py-2 text-sm text-ink placeholder:text-muted focus:border-accent"
-        placeholder={`Comment on ${issueKey}… @name to mention · paste a screenshot to attach · Ctrl/⌘+Enter posts`}
+        placeholder={`Comment on ${issueKey}… @name to mention (any Jira user) · paste a screenshot to attach · Ctrl/⌘+Enter posts`}
         value={text}
         setValue={setText}
         onPost={post}
         disabled={busy}
         candidates={candidates}
+        search={searchJiraUsers}
+        onPick={(o) => {
+          if (o.id) picked.current[o.name.toLowerCase()] = { id: o.id }
+        }}
         onPaste={(e) => addFiles(e.clipboardData?.files || [])}
       />
       {files.length > 0 && (
@@ -423,21 +454,28 @@ function CommentBox({ issueKey, onPosted }) {
           ))}
         </div>
       )}
-      <div className="mt-2 flex items-center justify-between gap-2">
-        <span className="flex items-center gap-2 text-xs text-muted">
-          <button
-            className="rounded-full border border-line bg-field px-2.5 py-1 text-xs text-ink-soft hover:border-accent hover:text-accent-bright"
-            title="Attach picture(s) — uploaded to the Jira card with the comment"
-            onClick={() => fileRef.current?.click()}
-          >
-            🖼 Add picture
-          </button>
-          <input ref={fileRef} type="file" accept="image/*" multiple hidden onChange={(e) => { addFiles(e.target.files); e.target.value = '' }} />
-          {err ? <span className="text-danger">{err}</span> : <>Posts to Jira as <strong>{CFG.email}</strong>{ssoFlags.sso ? ' (your Atlassian login).' : ' (the API-token user).'}</>}
-        </span>
+      <div className="mt-2 flex flex-wrap items-center gap-2">
+        <button
+          className="shrink-0 rounded-full border border-line bg-field px-2.5 py-1 text-xs text-ink-soft hover:border-accent hover:text-accent-bright"
+          title="Attach picture(s) — uploaded to the Jira card with the comment"
+          onClick={() => fileRef.current?.click()}
+        >
+          🖼 Add picture
+        </button>
+        <input ref={fileRef} type="file" accept="image/*" multiple hidden onChange={(e) => { addFiles(e.target.files); e.target.value = '' }} />
+        {/* ONE span (bare text in a flex parent would split into word-stacked
+            flex items); on phone it wraps to its own full-width line below */}
+        {err ? (
+          <span className="order-last w-full text-xs text-danger sm:order-none sm:w-auto sm:min-w-0 sm:flex-1">{err}</span>
+        ) : (
+          <span className="order-last w-full text-xs text-muted sm:order-none sm:w-auto sm:min-w-0 sm:flex-1">
+            Posts to Jira as <strong className="break-all">{CFG.email}</strong>
+            {ssoFlags.sso ? ' (your Atlassian login).' : ' (the API-token user).'}
+          </span>
+        )}
         <button
           disabled={(!text.trim() && !files.length) || busy}
-          className="rounded-full border border-accent bg-accent-soft px-4 py-1.5 text-[13px] font-semibold text-accent-bright transition-colors hover:bg-accent hover:text-bg disabled:cursor-not-allowed disabled:opacity-50"
+          className="ml-auto rounded-full border border-accent bg-accent-soft px-4 py-1.5 text-[13px] font-semibold text-accent-bright transition-colors hover:bg-accent hover:text-bg disabled:cursor-not-allowed disabled:opacity-50"
           onClick={post}
         >
           {busy ? 'Posting…' : 'Post comment'}

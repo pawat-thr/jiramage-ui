@@ -50,6 +50,16 @@ describe('AdfContent media rendering', () => {
     expect(screen.getByText(/renamed\.png — open the card in Jira/)).toBeInTheDocument()
   })
 
+  it('the ADF container breaks very long tokens (400-char URLs must not widen the card)', () => {
+    const { container } = render(
+      <AdfContent
+        doc={{ type: 'doc', content: [{ type: 'paragraph', content: [{ type: 'text', text: 'x' }] }] }}
+      />,
+    )
+    expect(container.firstChild.className).toContain('[overflow-wrap:anywhere]')
+    expect(container.firstChild.className).toContain('min-w-0')
+  })
+
   it('still renders plain text docs', () => {
     render(
       <AdfContent

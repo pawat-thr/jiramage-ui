@@ -76,6 +76,11 @@ export const CONFIG_FIELDS = [
   { env: 'BURN_FINISHED_STATUSES', key: 'burnFinishedStatuses', kind: 'list', perTeam: true, hint: 'post-dev statuses where burn shows frozen ("used")' },
   { env: 'WORK_TIME', key: 'workTime', kind: 'worktime', hint: 'burn working windows on work days (e.g. 09:30-12:00,13:00-18:30)' },
   { env: 'WORK_DAYS', key: 'workDays', kind: 'workdays', hint: 'working days for burn + capacity (e.g. Mon,Tue,Wed,Thu,Fri)' },
+  // Teams here (not only .env!) so EVERY member's client runs teams-on once a
+  // lead sets it — a member missing TEAMS in their local .env used to write
+  // docs without a team stamp (invisible to everyone) and see all teams' data.
+  { env: 'TEAMS', key: 'teams', kind: 'listLower', hint: 'team slugs, comma-separated (e.g. mp, aoa) — teams ON for every member once set here' },
+  { env: 'TEAM_LEADS', key: 'teamLeads', kind: 'listLower', hint: 'team leads, parallel to TEAMS (one email per team, same order)' },
 ]
 
 export const parseFieldRaw = (f, raw) =>
@@ -83,9 +88,11 @@ export const parseFieldRaw = (f, raw) =>
     ? parseInterval(raw)
     : f.kind === 'listUpper'
       ? list(raw, true)
-      : f.kind === 'list'
-        ? list(raw)
-        : String(raw).trim()
+      : f.kind === 'listLower'
+        ? list(raw).map((s) => s.toLowerCase())
+        : f.kind === 'list'
+          ? list(raw)
+          : String(raw).trim()
 
 // Validation for the Settings editor: '' is always valid (= no override).
 // Returns an error message, or null when the value is usable.
@@ -94,7 +101,7 @@ export function validateFieldRaw(f, raw) {
   if (!v) return null
   if (v.includes('"')) return 'must not contain double quotes'
   if (f.kind === 'interval' && parseInterval(v) == null) return `must be ${f.hint}`
-  if ((f.kind === 'list' || f.kind === 'listUpper') && !list(v).length)
+  if ((f.kind === 'list' || f.kind === 'listUpper' || f.kind === 'listLower') && !list(v).length)
     return 'must be a comma-separated list'
   if (f.kind === 'worktime' && !parseWorkTime(v))
     return 'must be HH:MM-HH:MM windows, comma-separated, each ending after it starts'

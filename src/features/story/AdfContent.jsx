@@ -203,9 +203,12 @@ function Node({ node, atts }) {
 
 export default function AdfContent({ doc, attachments }) {
   if (!doc) return <p className="text-sm text-muted italic">No description.</p>
-  if (typeof doc === 'string') return <p className="text-sm whitespace-pre-wrap text-ink-soft">{doc}</p>
+  if (typeof doc === 'string') return <p className="text-sm break-words whitespace-pre-wrap text-ink-soft">{doc}</p>
+  // [overflow-wrap:anywhere]: a pasted 400-char URL (long Datadog links are
+  // common in defects) is one unbreakable token — without this it widens the
+  // whole card grid and the phone layout scrolls sideways (DX-34150).
   return (
-    <div className="grid gap-2">
+    <div className="grid min-w-0 gap-2 [overflow-wrap:anywhere]">
       <Node node={doc} atts={attachments} />
     </div>
   )

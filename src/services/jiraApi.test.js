@@ -1,5 +1,26 @@
 import { describe, it, expect } from 'vitest'
-import { textToAdf, commentAdf } from './jiraApi.js'
+import { textToAdf, commentAdf, jiraMentionToken, MENTION_RE } from './jiraApi.js'
+
+describe('jiraMentionToken (Jira-wide mention search)', () => {
+  it('prefers the email username when Jira exposes the email', () => {
+    expect(jiraMentionToken({ emailAddress: 'Peradone.C@orbitdigital.co.th', displayName: 'Peradone Chai' })).toBe('peradone.c')
+  })
+
+  it('falls back to a squashed display name when the email is privacy-hidden', () => {
+    expect(jiraMentionToken({ displayName: 'Somchai P. (Golf)' })).toBe('somchai.p..golf')
+    expect(jiraMentionToken({ displayName: 'Ploy' })).toBe('ploy')
+  })
+
+  it('always produces a token MENTION_RE can re-find in the comment text', () => {
+    for (const u of [{ displayName: '  --Weird  Náme!! ' }, { emailAddress: 'a.b-c_d@x.co' }, { displayName: 'ชื่อไทย X' }]) {
+      const t = jiraMentionToken(u)
+      if (!t) continue // nothing usable (e.g. all non-latin) → candidate is dropped, not broken
+      const m = [...`hi @${t} bye`.matchAll(MENTION_RE)]
+      expect(m).toHaveLength(1)
+      expect(m[0][1]).toBe(t)
+    }
+  })
+})
 
 describe('textToAdf (comment body builder)', () => {
   it('wraps plain text in a one-paragraph ADF doc', () => {

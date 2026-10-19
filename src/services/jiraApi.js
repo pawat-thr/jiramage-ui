@@ -160,6 +160,13 @@ export function searchUsers(query) {
   return jira(`/rest/api/3/user/search?query=${encodeURIComponent(query)}&maxResults=10`)
 }
 
+// Reporter + current assignee of ONE issue — the Reassign modal's quick
+// buttons need them, and list rows don't carry the reporter.
+export function fetchIssuePeople(issueKey) {
+  return jira(`/rest/api/3/issue/${issueKey}?fields=reporter,assignee`)
+}
+
+// accountId null = unassign (Jira's own convention for the assignee PUT).
 export function assignIssue(issueKey, accountId) {
   return jira(`/rest/api/3/issue/${issueKey}/assignee`, {
     method: 'PUT',
@@ -174,6 +181,16 @@ export function assignIssue(issueKey, accountId) {
 // composer's resolver (StoryDetail) and the ADF builder below, so all three
 // always tokenize identically.
 export const MENTION_RE = /@([a-z0-9][a-z0-9._-]*)/gi
+
+// A Jira user's @token: the email username when Jira exposes the email
+// (profile privacy can hide it), else the display name squashed into the
+// MENTION_RE alphabet ("Somchai P." → "somchai.p").
+export const jiraMentionToken = (u) =>
+  String(u.emailAddress ? u.emailAddress.split('@')[0] : u.displayName || '')
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]+/g, '.')
+    .replace(/^[^a-z0-9]+/, '')
+    .replace(/[._-]+$/, '')
 
 const lineNodes = (line, mentions) => {
   if (!line) return []
