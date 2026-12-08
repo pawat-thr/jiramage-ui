@@ -24,7 +24,7 @@
 
 ## Hard rules (user-set — do not violate)
 
-1. **New features come with tests.** Suite now: **332 unit tests / 47 files**
+1. **New features come with tests.** Suite now: **348 unit tests / 50 files**
    + **31 e2e smoke checks** (`node e2e/smoke.mjs`, real Jira READS only).
 2. **User commits themselves.** Never commit/push unless explicitly asked.
    (When asked: attribution lines per the session's system reminder.)
@@ -44,7 +44,7 @@
 
 ## How to verify work (established pattern)
 
-- `npm run build` → `npx vitest run` (332/47 green) → `node e2e/smoke.mjs`
+- `npm run build` → `npx vitest run` (348/50 green) → `node e2e/smoke.mjs`
   (30 checks; spawns its own vite :5199, individual mode; data-dependent
   checks `[skip]` cleanly).
 - Manual browser verification: temp probe script copied into `e2e/.tmp-*.mjs`
@@ -152,6 +152,11 @@
   includes `updated` (v3), Jira errors via `jiraErrorText`. KNOWN-ISSUES
   #8 (Firebase self-sign-up — console setting for the user), #9, #10.
   332 unit / 47 files, 31 e2e green.
+  **+ 2026-12-08 Team Board "Sync from Jira"** (`features/board/SyncModal.jsx`
+  + pure `jiraSync.js`; `createTasks` batch in teamBoardApi): release →
+  match by SUBTASK_PREFIX_BE subtasks or CONFLUENCE_SPEC_SPACE pages →
+  add stories not on the board, owner = syncer. Neither key is in the
+  user's .env (team config in Firebase, if set). 348 unit / 50 files.
 - Earlier round (now in `5b58d97`; teammates peradone/tanawat need it
   pulled + reload for seeded TEAMS to apply):
   1. TEAMS/TEAM_LEADS → shared Firebase config + cfgReady-gated membership

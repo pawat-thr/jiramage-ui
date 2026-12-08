@@ -5,6 +5,7 @@ import ConfirmDialog from '../components/common/ConfirmDialog.jsx'
 import TaskForm from '../features/board/TaskForm.jsx'
 import LabelForm from '../features/board/LabelForm.jsx'
 import TaskDetail from '../features/board/TaskDetail.jsx'
+import SyncModal from '../features/board/SyncModal.jsx'
 import { TaskStatusBadge } from '../features/board/boardConstants.jsx'
 import { avatarColor } from '../features/pr/prConstants.js'
 import {
@@ -14,6 +15,7 @@ import {
   renameLabel,
   deleteLabel,
   createTask,
+  createTasks,
   updateTask,
   deleteTask,
 } from '../services/teamBoardApi.js'
@@ -33,6 +35,7 @@ export default function TeamBoardPage({ user, onNotify }) {
     : null
   const [taskForm, setTaskForm] = useState(null) // null | { task } (task undefined = create)
   const [labelForm, setLabelForm] = useState(false)
+  const [syncOpen, setSyncOpen] = useState(false)
   const [confirmTask, setConfirmTask] = useState(null)
   const [deleting, setDeleting] = useState(false)
 
@@ -90,6 +93,17 @@ export default function TeamBoardPage({ user, onNotify }) {
     setTaskForm(null)
   }
 
+  const handleSync = async (list) => {
+    try {
+      await createTasks(list)
+      onNotify(`✓ Added ${list.length} card${list.length === 1 ? '' : 's'} from Jira — you're the owner`)
+      setSyncOpen(false)
+    } catch (err) {
+      onNotify(err.message, true)
+      throw err
+    }
+  }
+
   const handleCreateLabel = async (name) => {
     await createLabel({ name, authorEmail: user.email })
     onNotify(`✓ Label “${name}” created`)
@@ -140,6 +154,9 @@ export default function TeamBoardPage({ user, onNotify }) {
               {(tasks || []).length} task{(tasks || []).length === 1 ? '' : 's'} · grouped by label
             </span>
             <span className="flex-1" />
+            <button className={chip} onClick={() => setSyncOpen(true)} title="Add a release's stories that aren't on the board yet">
+              ⟳ Sync from Jira
+            </button>
             <button className={chip} onClick={() => setLabelForm(true)}>
               + New Label
             </button>
@@ -225,6 +242,9 @@ export default function TeamBoardPage({ user, onNotify }) {
 
       {taskForm && (
         <TaskForm task={taskForm.task} labels={labels || []} onClose={() => setTaskForm(null)} onSubmit={submitTask} />
+      )}
+      {syncOpen && (
+        <SyncModal user={user} tasks={tasks || []} labels={labels || []} onClose={() => setSyncOpen(false)} onSync={handleSync} />
       )}
       {labelForm && (
         <LabelForm

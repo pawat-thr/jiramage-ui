@@ -13,7 +13,7 @@ import {
   browseUrl,
 } from '../services/jiraApi.js'
 import { emailUsername, safeDecode } from '../utils/format.js'
-import { claimedSpecUrls, stripBrackets } from '../features/issues/specMatch.js'
+import { claimedSpecUrls, stripBrackets, pageIdOf } from '../features/issues/specMatch.js'
 import { QA_CATEGORIES } from '../features/delivery/deliveryUtils.js'
 import { CFG, teamMembers } from '../config/appConfig.js'
 import { card, cx, emptyState, searchInput, toolbar } from '../utils/ui.js'
@@ -22,7 +22,6 @@ const input =
   'w-full rounded-xl border border-line bg-field px-3.5 py-2 text-sm text-ink placeholder:text-muted focus:border-accent'
 
 let customSeq = 0
-const pageIdOf = (url) => /pageId=(\d+)|\/pages\/(\d+)/.exec(url || '')?.slice(1).find(Boolean)
 
 
 // prefix is a GETTER: the team-config overlay mutates CFG after this module

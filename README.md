@@ -15,7 +15,7 @@ v0.1.8 · by MpLab · MIT License · full versions display clean (`v0.1.8`); pre
 | **Delivery Tracking (beta)** | `/delivery` | both | PM view of a Release: overall & per-role (FE/BE/QA) point progress, **Prefix filter** (configured subtask prefixes — narrows the list, summary stays release-wide), **QA Info view** (10 QA categories, frozen columns, type×state filter), Excel-style table sorted least-done-first, **.xlsx export** (Delivery + QA sheets), story detail at `/delivery/DX-123` and nested subtask detail at `/delivery/DX-123/DX-456` |
 | **Spec Wizard (beta)** | `/subtask-gen` | both | Search a story → its mentioned Confluence specs become a subtask checklist in **BE / FE / QA role tabs** (QA = the standard 9-pattern checklist), with dedupe against existing subtasks, per-row assignee + points, and per-role bulk create |
 | **Capacity Planner (beta)** | `/capacity` | both* | Monthly planning calendar for the team (1 pt = 1 hour, 8 pt/day): per-member **capacity strip** (leave/half/full days, overload in red), task rows **grouped by story** with a frozen task card, drag-and-drop scheduling, **⚡ auto-place** (fills free capacity day by day), **Save + Reflow** for delays (actual stays pinned, moved work marked ⚠ delayed), a frozen **unplanned dock** grouped by story with per-story "Plan all", **grooming flow** (unassigned subtasks shown amber — dropping one on a member's row assigns it in Jira AND plans it), member/release filters + story-aware search. *Plans persist via Firebase (`qaPlan`); works unsaved without it |
-| **Team Board** | `/team-board` | team | Label-grouped task board — link a ref story or internal work, assign users (scales to 20+), ENV, sprint start, target date (overdue in red); owner edits, anyone moves status |
+| **Team Board** | `/team-board` | team | Label-grouped task board — link a ref story or internal work, assign users (scales to 20+), ENV, sprint start, target date (overdue in red); owner edits, anyone moves status. **Sync from Jira** adds a release's stories that aren't on the board yet (matched by BE subtasks or spec space) in one go |
 | **PR Review** | `/pr-review` | team | Post GitHub PRs, assign reviewers, **"Waiting for your review"** section on top, status changes, comments with **@mentions** — live via Firestore. **Connect GitHub** (optional) adds live PR state, CI checks, reviews and size to every card, flips a card to **Merged** when GitHub merges it, shows the **files changed + diff** on the PR page, and fills the PR title from the link |
 | **Inbox** | `/inbox` | team | Not in the sidebar — open it from the header bell's **View all in Inbox**. Notification history (review assignments, status changes on your PRs, comments, mentions) — All/Unread tabs, mark read, delete |
 | **Teamage** | `/teamage` | team | Team membership management — **leads only** (from `TEAM_LEADS`): add/remove members of your team, see who added whom. Members are what a signed-in user "belongs to"; someone in no team gets a "No team yet" landing page until a lead adds them |
@@ -36,7 +36,7 @@ Detail views have URLs too (`/delivery/DX-123[/DX-456]`, `/subtask-gen/DX-123`, 
 - Collapsible sidebar (icon rail / mobile drawer), fully responsive (tables scroll sideways on phones), 80% UI density (popups full-size)
 - Keyboard shortcuts `1–9` switch pages (in sidebar order); `h` toggles active-only (suppressed while a popup is open)
 - Release/story-point custom fields auto-configured (overridable via env)
-- **332 unit tests** + a 31-check **headless-Chrome e2e smoke suite**
+- **348 unit tests** + a 31-check **headless-Chrome e2e smoke suite**
 
 ## Setup
 
@@ -126,7 +126,7 @@ e2e/                # smoke.mjs — headless-Chrome UI automation (npm run test:
 ## Testing
 
 ```bash
-npm test            # 332 unit tests / 47 files (Vitest + React Testing Library), fully offline
+npm test            # 348 unit tests / 50 files (Vitest + React Testing Library), fully offline
 npm run test:watch  # watch mode
 npm run test:e2e    # 31-check UI smoke: boots a dev server (individual mode) + headless Chrome
 ```

@@ -49,7 +49,9 @@ function persist() {
 
 const failedKeys = new Set()
 
-async function linksForParents(keys) {
+// story key -> [{ url, title }] (description smart links + remote links),
+// cached — also used by the Team Board's Jira sync (spec-space match).
+export async function linksForParents(keys) {
   const missing = keys.filter((k) => !parentLinksCache.has(k))
   if (missing.length) {
     // Descriptions in bulk (smart links inside the story text)…

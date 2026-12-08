@@ -60,6 +60,25 @@ export function createTask(data) {
   })
 }
 
+// Many tasks in one go (Jira sync). Batches of 450 (Firestore caps a batch
+// at 500 writes); every doc is team-stamped like createTask.
+export async function createTasks(list) {
+  for (let i = 0; i < list.length; i += 450) {
+    const batch = writeBatch(db)
+    for (const data of list.slice(i, i + 450)) {
+      batch.set(doc(collection(db, 'tasks')), {
+        ...data,
+        ...teamStamp(),
+        status: 'todo',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      })
+    }
+    await batch.commit()
+  }
+  return list.length
+}
+
 export function updateTask(id, patch) {
   return updateDoc(doc(db, 'tasks', id), { ...patch, updatedAt: serverTimestamp() })
 }

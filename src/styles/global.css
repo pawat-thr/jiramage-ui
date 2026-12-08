@@ -40,6 +40,8 @@
   --animate-pop: pop 180ms ease backwards;
   --animate-rise: rise 260ms cubic-bezier(0.2, 0.9, 0.3, 1.2) backwards;
   --animate-fade: fade 200ms ease backwards;
+  --animate-shimmer: shimmer 1.4s ease-in-out infinite;
+  --animate-indeterminate: indeterminate 1.3s ease-in-out infinite;
 }
 
 /* ---- LIGHT theme (default) ---- */
@@ -187,6 +189,26 @@
   }
   to {
     opacity: 1;
+  }
+}
+
+/* skeleton sweep: a lighter band slides across a placeholder bar */
+@keyframes shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+
+/* indeterminate progress: a segment travels along a thin track */
+@keyframes indeterminate {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
   }
 }
 

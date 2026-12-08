@@ -28,6 +28,7 @@ export function titleFromUrl(url) {
 // Both Confluence URL forms: /wiki/spaces/X/pages/<id>/<slug> and the older
 // /wiki/pages/viewpage.action?pageId=<id> (what Jira remote links use).
 const isConfluence = (url) => /\/wiki\//.test(url || '')
+export const pageIdOf = (url) => /pageId=(\d+)|\/pages\/(\d+)/.exec(url || '')?.slice(1).find(Boolean)
 
 // Lowercase alphanumeric tokens; "[BE][MP]" prefixes are dropped by the caller.
 // CamelCase splits into words ("ValidatePreOrderCart" → validate pre order cart)
