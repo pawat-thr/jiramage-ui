@@ -1,33 +1,52 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { renderHook, act } from '@testing-library/react'
-import { useToast } from './useToast.js'
+import { useToast, useToastState } from './useToast.js'
 
 describe('useToast', () => {
   beforeEach(() => vi.useFakeTimers())
   afterEach(() => vi.useRealTimers())
 
+  const setup = () => {
+    let renders = 0
+    const { result } = renderHook(() => {
+      renders++
+      return useToast()
+    })
+    const state = renderHook(() => useToastState()).result
+    return { api: result, state, renders: () => renders }
+  }
+
   it('shows a toast and auto-dismisses after 4 seconds', () => {
-    const { result } = renderHook(() => useToast())
-    act(() => result.current.showToast('saved'))
-    expect(result.current.toast).toEqual({ text: 'saved', error: false })
+    const { api, state } = setup()
+    act(() => api.current.showToast('saved'))
+    expect(state.current).toEqual({ text: 'saved', error: false })
     act(() => vi.advanceTimersByTime(4000))
-    expect(result.current.toast).toBeNull()
+    expect(state.current).toBeNull()
   })
 
   it('showError marks the toast as an error and stringifies Error objects', () => {
-    const { result } = renderHook(() => useToast())
-    act(() => result.current.showError(new Error('boom')))
-    expect(result.current.toast).toEqual({ text: 'boom', error: true })
+    const { api, state } = setup()
+    act(() => api.current.showError(new Error('boom')))
+    expect(state.current).toEqual({ text: 'boom', error: true })
+    act(() => vi.advanceTimersByTime(4000))
   })
 
   it('a new toast resets the dismiss timer', () => {
-    const { result } = renderHook(() => useToast())
-    act(() => result.current.showToast('first'))
+    const { api, state } = setup()
+    act(() => api.current.showToast('first'))
     act(() => vi.advanceTimersByTime(3000))
-    act(() => result.current.showToast('second'))
+    act(() => api.current.showToast('second'))
     act(() => vi.advanceTimersByTime(3000))
-    expect(result.current.toast?.text).toBe('second')
+    expect(state.current?.text).toBe('second')
     act(() => vi.advanceTimersByTime(1000))
-    expect(result.current.toast).toBeNull()
+    expect(state.current).toBeNull()
+  })
+
+  it('showing a toast does NOT re-render the component that called it', () => {
+    const { api, renders } = setup()
+    const before = renders()
+    act(() => api.current.showToast('x'))
+    act(() => vi.advanceTimersByTime(4000))
+    expect(renders()).toBe(before)
   })
 })

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import PrStatusBadge from './PrStatusBadge.jsx'
 import { PR_STATUSES, statusMeta, fmtTime } from './prConstants.js'
 import { watchComments, addComment, setStatus } from '../../services/prApi.js'
@@ -7,6 +7,9 @@ import { MentionTextarea, MentionText, extractMentionEmails } from './mentions.j
 import { emailUsername } from '../../utils/format.js'
 import { cx, card } from '../../utils/ui.js'
 import Avatar from '../../components/common/Avatar.jsx'
+import { GhStrip } from './GithubPr.jsx'
+import PrChanges from './PrChanges.jsx'
+import { prUrlsOf, parsePrUrl } from './github.js'
 
 const linkRow = (label, url) =>
   url ? (
@@ -16,20 +19,26 @@ const linkRow = (label, url) =>
         href={url}
         target="_blank"
         rel="noreferrer"
-        className="truncate text-accent-bright hover:underline"
+        className="min-w-0 truncate text-accent-bright hover:underline"
       >
         {url}
       </a>
     </div>
   ) : null
 
-export default function PrDetail({ pr, user, onBack, onEdit, onDelete, onNotify }) {
+export default function PrDetail({ pr, user, onBack, onEdit, onDelete, onNotify, ghByUrl = {}, ghConnected = false }) {
   const [comments, setComments] = useState([])
   const [body, setBody] = useState('')
   const [posting, setPosting] = useState(false)
 
   const isOwner = pr.authorEmail === user.email
   const canStatus = isOwner || (pr.reviewers || []).includes(user.email)
+  const prUrls = prUrlsOf(pr)
+  // every linked PR merged on GitHub, but the board still says otherwise
+  const allMerged =
+    pr.status !== 'merged' &&
+    prUrls.length > 0 &&
+    prUrls.every((u) => ghByUrl[u]?.ok && ghByUrl[u].pr.state === 'merged')
 
   useEffect(() => {
     return watchComments(
@@ -58,10 +67,12 @@ export default function PrDetail({ pr, user, onBack, onEdit, onDelete, onNotify 
     }
   }
 
+  const postingRef = useRef(false) // ⌘/Ctrl+Enter bypasses the disabled button
   const postComment = async (e) => {
     e.preventDefault()
     const text = body.trim()
-    if (!text) return
+    if (!text || postingRef.current) return
+    postingRef.current = true
     setPosting(true)
     try {
       await addComment(pr.id, {
@@ -92,6 +103,7 @@ export default function PrDetail({ pr, user, onBack, onEdit, onDelete, onNotify 
     } catch (err) {
       onNotify(err.message, true)
     } finally {
+      postingRef.current = false
       setPosting(false)
     }
   }
@@ -136,11 +148,34 @@ export default function PrDetail({ pr, user, onBack, onEdit, onDelete, onNotify 
           by {emailUsername(pr.authorEmail || '')} · updated {fmtTime(pr.updatedAt)}
         </p>
 
-        <div className="mt-4 grid gap-2">
-          {linkRow('Main PR', pr.mainUrl)}
-          {(pr.extraPrs || (pr.secondUrl ? [pr.secondUrl] : [])).map((u, i) =>
-            u ? <div key={i}>{linkRow(`PR #${i + 2}`, u)}</div> : null,
-          )}
+        {allMerged && (
+          <div className="mt-4 flex flex-wrap items-center gap-3 rounded-xl border border-violet/40 bg-violet-soft px-4 py-2.5 text-[13px] text-violet">
+            <span className="min-w-0 flex-1">
+              {prUrls.length > 1 ? 'All linked PRs are' : 'This PR is'} merged on GitHub, but still “{statusMeta(pr.status).label}” here.
+            </span>
+            {canStatus && (
+              <button
+                onClick={() => changeStatus('merged')}
+                className="rounded-full border border-violet/60 bg-panel px-3.5 py-1 text-xs font-semibold text-violet hover:bg-violet hover:text-bg"
+              >
+                Mark as Merged
+              </button>
+            )}
+          </div>
+        )}
+
+        <div className="mt-4 grid gap-3">
+          {prUrls.map((u, i) => (
+            <div key={u + i} className="min-w-0">
+              {linkRow(i === 0 ? 'Main PR' : `PR #${i + 1}`, u)}
+              <div className="sm:pl-26">
+                <GhStrip result={ghByUrl[u]} detail loading={ghConnected && !!parsePrUrl(u)} />
+                {ghByUrl[u]?.ok && ghByUrl[u].pr.title && ghByUrl[u].pr.title !== pr.title && (
+                  <p className="mt-1 text-xs text-muted">“{ghByUrl[u].pr.title}”</p>
+                )}
+              </div>
+            </div>
+          ))}
           {linkRow('Jira spec', pr.jiraSpec)}
         </div>
 
@@ -191,6 +226,8 @@ export default function PrDetail({ pr, user, onBack, onEdit, onDelete, onNotify 
         </div>
       </div>
 
+      <PrChanges urls={prUrls} ghByUrl={ghByUrl} connected={ghConnected} />
+
       {/* overflow-visible!: the @mention dropdown opens above the textarea and
           must not be clipped by the card when there are few comments */}
       <div className={`${card} overflow-visible! p-5`}>
@@ -228,6 +265,7 @@ export default function PrDetail({ pr, user, onBack, onEdit, onDelete, onNotify 
               placeholder="Write a comment… type @ to mention a teammate"
               value={body}
               setValue={setBody}
+              disabled={posting}
               onPost={postComment}
             />
             <div className="mt-2 flex items-center justify-between">

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import Spinner from '../components/common/Spinner.jsx'
 import StatusBadge from '../components/common/StatusBadge.jsx'
@@ -12,7 +12,7 @@ import {
   resolveAccountIds,
   browseUrl,
 } from '../services/jiraApi.js'
-import { emailUsername } from '../utils/format.js'
+import { emailUsername, safeDecode } from '../utils/format.js'
 import { claimedSpecUrls, stripBrackets } from '../features/issues/specMatch.js'
 import { QA_CATEGORIES } from '../features/delivery/deliveryUtils.js'
 import { CFG, teamMembers } from '../config/appConfig.js'
@@ -24,7 +24,6 @@ const input =
 let customSeq = 0
 const pageIdOf = (url) => /pageId=(\d+)|\/pages\/(\d+)/.exec(url || '')?.slice(1).find(Boolean)
 
-const MEMBERS = teamMembers()
 
 // prefix is a GETTER: the team-config overlay mutates CFG after this module
 // loads, so a static capture would keep creating subtasks with stale prefixes.
@@ -37,7 +36,7 @@ const withPrefix = (role, name) =>
   `${ROLE_META[role].prefix ? ROLE_META[role].prefix + ' ' : ''}${name}`
 
 // One compact row: dot · name · assignee · points · remove, spec link underneath.
-function Row({ sug, onRename, onPatch, onRemove }) {
+function Row({ sug, members, onRename, onPatch, onRemove }) {
   return (
     <div className="border-b border-line px-5 py-3 last:border-b-0">
       <div className="flex flex-wrap items-center gap-2">
@@ -59,7 +58,7 @@ function Row({ sug, onRename, onPatch, onRemove }) {
           title="Assignee"
         >
           <option value="">unassigned</option>
-          {MEMBERS.map((email) => (
+          {members.map((email) => (
             <option key={email} value={email}>
               {emailUsername(email)}
             </option>
@@ -102,9 +101,12 @@ function Row({ sug, onRename, onPatch, onRemove }) {
 export default function SubtaskGenPage({ onNotify }) {
   const location = useLocation()
   const navigate = useNavigate()
+  const members = useMemo(() => teamMembers(), []) // read at use time (team config overlay)
   const selectedKey = location.pathname.startsWith('/subtask-gen/')
-    ? decodeURIComponent(location.pathname.slice('/subtask-gen/'.length))
+    ? safeDecode(location.pathname.slice('/subtask-gen/'.length))
     : null
+  const keyRef = useRef(selectedKey) // the story on screen NOW (for late async results)
+  keyRef.current = selectedKey
 
   // step 1: search
   const [query, setQuery] = useState('')
@@ -119,9 +121,11 @@ export default function SubtaskGenPage({ onNotify }) {
   const [created, setCreated] = useState(null) // [{key}]
   const [accountIds, setAccountIds] = useState({}) // email -> accountId
   const [role, setRole] = useState('BE') // active role tab
+  const [loadError, setLoadError] = useState(null)
+  const [reloadTick, setReloadTick] = useState(0)
   useEffect(() => {
-    resolveAccountIds(MEMBERS).then(setAccountIds).catch(() => {})
-  }, [])
+    resolveAccountIds(members).then(setAccountIds).catch(() => {})
+  }, [members])
 
   const doSearch = async (e) => {
     e?.preventDefault()
@@ -148,6 +152,7 @@ export default function SubtaskGenPage({ onNotify }) {
     setStory(null)
     setAnalysis(null)
     setCreated(null)
+    setLoadError(null)
     setSubtaskType(undefined) // re-resolve per project — never reuse another project's type
     ;(async () => {
       try {
@@ -162,10 +167,14 @@ export default function SubtaskGenPage({ onNotify }) {
           .catch(() => on && setSubtaskType(null))
 
         const pages = []
+        const seenIds = new Set() // both Confluence URL forms of one page → one row
         for (const r of remote || []) {
           const url = r.object?.url || ''
           const id = pageIdOf(url)
-          if (id && url.includes('/wiki/')) pages.push({ id, url, title: r.object?.title || '' })
+          if (id && url.includes('/wiki/') && !seenIds.has(id)) {
+            seenIds.add(id)
+            pages.push({ id, url, title: r.object?.title || '' })
+          }
         }
         const spaces = await fetchPageSpaces(pages.map((p) => p.id))
         if (!on) return
@@ -201,13 +210,15 @@ export default function SubtaskGenPage({ onNotify }) {
         }
         setAnalysis({ suggestions, existing, skipped, qaCovered, pageCount: pages.length })
       } catch (err) {
-        if (on) onNotify(err.message, true)
+        if (!on) return
+        onNotify(err.message, true)
+        setLoadError(err.message) // no endless spinner — show it with Retry
       }
     })()
     return () => {
       on = false
     }
-  }, [selectedKey])
+  }, [selectedKey, reloadTick])
 
   const rename = (id, name) =>
     setAnalysis((a) => ({
@@ -253,6 +264,7 @@ export default function SubtaskGenPage({ onNotify }) {
 
   // Creates ONLY the active role tab's rows; other tabs stay for later.
   const create = async () => {
+    const startKey = selectedKey
     setCreating(true)
     try {
       const res = await createSubtasks({
@@ -269,16 +281,19 @@ export default function SubtaskGenPage({ onNotify }) {
           `⚠ ${unresolved.length} row${unresolved.length === 1 ? '' : 's'} created UNASSIGNED — Jira account not found for the picked member`,
           true,
         )
+      // navigated away (← Search / Back / another story) while creating:
+      // the toasts above still report it, but don't touch the new screen
+      if (keyRef.current !== startKey) return
       setCreated((c) => [...(c || []), ...made])
       // remove ONLY the rows that were actually created (bulk errors carry the
       // failed index) — failed rows stay in the tab for a safe retry.
       if (made.length) {
         const failedIdx = new Set(errs.map((e) => e.failedElementNumber))
         const createdIds = new Set(roleRows.filter((_, i) => !failedIdx.has(i)).map((r) => r.id))
-        setAnalysis((a) => ({
+        setAnalysis((a) => a && {
           ...a,
           suggestions: a.suggestions.filter((x) => !createdIds.has(x.id)),
-        }))
+        })
       }
       if (errs.length) onNotify(`${made.length} created, ${errs.length} failed — see Jira`, true)
       else onNotify(`✓ Created ${made.length} ${role} subtask${made.length === 1 ? '' : 's'} on ${story.key}`)
@@ -372,7 +387,17 @@ export default function SubtaskGenPage({ onNotify }) {
         )}
       </div>
 
-      {!story || !analysis ? (
+      {loadError && !analysis ? (
+        <div className={`${card} grid justify-items-center gap-3 p-8 text-center`}>
+          <p className="text-sm text-ink-soft">Couldn't read {selectedKey}: {loadError}</p>
+          <button
+            className="rounded-full border border-line bg-panel px-4 py-1.5 text-[13px] text-ink-soft hover:border-accent hover:text-accent-bright"
+            onClick={() => setReloadTick((n) => n + 1)}
+          >
+            Retry
+          </button>
+        </div>
+      ) : !story || !analysis ? (
         <Spinner label="Reading story & mentioned Confluence specs…" />
       ) : (
         <>
@@ -452,7 +477,7 @@ export default function SubtaskGenPage({ onNotify }) {
                       </div>
                     )
                   return rows.map((sug) => (
-                    <Row key={sug.id} sug={sug} onRename={rename} onPatch={patch} onRemove={remove} />
+                    <Row key={sug.id} sug={sug} members={members} onRename={rename} onPatch={patch} onRemove={remove} />
                   ))
                 })()}
               </div>

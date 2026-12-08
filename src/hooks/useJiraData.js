@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react'
-import { CFG } from '../config/appConfig.js'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { refreshEvery } from '../config/appConfig.js'
 import { fetchMyIssues, fetchTeamIssues, fetchStories } from '../services/jiraApi.js'
 
 // Owns the Jira datasets: my issues load eagerly; team & stories lazily on first
@@ -31,32 +31,36 @@ export function useJiraData(tab, onError) {
     loadMy()
   }, [loadMy])
 
+  // datasets a page has asked for — refreshed by the timer even when their
+  // first load FAILED (null), so a network blip doesn't leave a spinner forever
+  const wanted = useRef({ team: false, stories: false })
   useEffect(() => {
-    if ((tab === 'team' || tab === 'dashboard') && teamIssues === null) loadTeam()
-    if (tab === 'delivery' && storyIssues === null) loadStories()
+    if ((tab === 'tasks' || tab === 'dashboard') && teamIssues === null) {
+      wanted.current.team = true
+      loadTeam()
+    }
+    if (tab === 'delivery' && storyIssues === null) {
+      wanted.current.stories = true
+      loadStories()
+    }
   }, [tab, teamIssues, storyIssues, loadTeam, loadStories])
 
   useEffect(() => {
     const id = setInterval(() => {
       loadMy()
-      if (teamIssues !== null) loadTeam()
-      if (storyIssues !== null) loadStories()
-    }, CFG.refreshMs)
+      if (wanted.current.team) loadTeam()
+      if (wanted.current.stories) loadStories()
+    }, refreshEvery())
     return () => clearInterval(id)
-  }, [teamIssues, storyIssues, loadMy, loadTeam, loadStories])
+  }, [loadMy, loadTeam, loadStories])
 
   // Manual refresh with UI feedback: resolves true only if every fetch worked.
   const refresh = useCallback(async () => {
     setRefreshing(true)
     try {
-      const jobs =
-        tab === 'my'
-          ? [loadMy()]
-          : tab === 'team'
-            ? [loadTeam()]
-            : tab === 'delivery'
-              ? [loadStories()]
-              : [loadMy(), loadTeam()]
+      // Tasks shows both datasets (team view + the "My tasks only" toggle),
+      // like the dashboard — refresh both so flipping the toggle is fresh too.
+      const jobs = tab === 'delivery' ? [loadStories()] : [loadMy(), loadTeam()]
       const results = await Promise.all(jobs)
       return results.every(Boolean)
     } finally {

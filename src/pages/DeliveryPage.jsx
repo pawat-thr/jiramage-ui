@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import FilterMenu from '../components/common/FilterMenu.jsx'
 import RefreshButton from '../components/common/RefreshButton.jsx'
@@ -20,7 +20,7 @@ import {
 } from '../features/delivery/deliveryUtils.js'
 import { exportDeliveryXlsx } from '../features/delivery/exportXlsx.js'
 import { fetchSubtasksForParents, browseUrl } from '../services/jiraApi.js'
-import { uniqueSorted } from '../utils/format.js'
+import { uniqueSorted, safeDecode } from '../utils/format.js'
 import { CFG } from '../config/appConfig.js'
 import { card, cx, emptyState, searchInput, toolbar, th, td } from '../utils/ui.js'
 
@@ -99,6 +99,7 @@ export default function DeliveryPage({ stories, onRefresh, refreshing, defaultRe
   }
   const [status, setStatus] = useState('')
   const [search, setSearch] = useState('')
+  const query = useDeferredValue(search) // typing stays smooth; the table catches up
   const [prefix, setPrefix] = useState('') // only stories having a subtask named with this prefix
   const [view, setView] = useState('delivery') // 'delivery' | 'qa'
   // QA pair filter — applies only when BOTH type and state are chosen.
@@ -113,7 +114,7 @@ export default function DeliveryPage({ stories, onRefresh, refreshing, defaultRe
   // Detail routes nest: /delivery/<story> and /delivery/<story>/<subtask>,
   // so "back" from a subtask lands on its story, not the list.
   const [selectedKey, selectedSubKey] = location.pathname.startsWith('/delivery/')
-    ? decodeURIComponent(location.pathname.slice('/delivery/'.length)).split('/')
+    ? safeDecode(location.pathname.slice('/delivery/'.length)).split('/')
     : [null, null]
 
   const releaseOptions = useMemo(
@@ -137,10 +138,14 @@ export default function DeliveryPage({ stories, onRefresh, refreshing, defaultRe
     [CFG.subtaskPrefixBe, CFG.subtaskPrefixFe, CFG.subtaskPrefixQa].filter(Boolean),
   )
 
-  // Bulk-load subtasks for the release's stories.
+  // Bulk-load subtasks for the release's stories. A background refresh
+  // (new `stories` array, same release) keeps the current table on screen
+  // until the new map lands — only a release switch shows the spinner.
+  const shownRelease = useRef(null)
   useEffect(() => {
     if (!release || !stories) {
       setSubMap(null)
+      shownRelease.current = null
       return
     }
     const keys = inRelease.slice(0, MAX_STORIES).map((s) => s.key)
@@ -149,7 +154,8 @@ export default function DeliveryPage({ stories, onRefresh, refreshing, defaultRe
       return
     }
     let on = true
-    setSubMap(null)
+    if (shownRelease.current !== release) setSubMap(null)
+    shownRelease.current = release
     fetchSubtasksForParents(keys)
       .then((subs) => {
         if (!on) return
@@ -192,7 +198,7 @@ export default function DeliveryPage({ stories, onRefresh, refreshing, defaultRe
       .slice(0, MAX_STORIES)
       .filter((s) => {
         if (status && s.fields.status.name !== status) return false
-        if (search && !`${s.key} ${s.fields.summary}`.toLowerCase().includes(search.toLowerCase()))
+        if (query && !`${s.key} ${s.fields.summary}`.toLowerCase().includes(query.toLowerCase()))
           return false
         return true
       })
@@ -207,7 +213,7 @@ export default function DeliveryPage({ stories, onRefresh, refreshing, defaultRe
           ),
       )
       .sort((a, b) => storyProgress(a.s, a.stats) - storyProgress(b.s, b.stats))
-  }, [inRelease, status, search, subMap, prefix])
+  }, [inRelease, status, query, subMap, prefix])
 
   // QA view rows: apply the Type+State pair filter (both fields required).
   const qaRows = useMemo(() => {

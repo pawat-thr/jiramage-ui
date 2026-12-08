@@ -21,7 +21,7 @@ export function ssoStatus() {
       // transient failure (server restart / HMR blip) must NOT be cached as
       // "SSO is off" for the page's lifetime — retry on the next call
       statusPromise = null
-      return { sso: false, email: null }
+      return { sso: false, email: null, unknown: true }
     })
   return statusPromise
 }

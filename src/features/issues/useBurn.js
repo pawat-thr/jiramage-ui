@@ -3,14 +3,19 @@ import { fetchChangelog } from '../../services/jiraApi.js'
 import { burnIntervals, intervalMandays, isBurnStatus, isFinishedStatus } from './burn.js'
 import { CFG } from '../../config/appConfig.js'
 
-// issueKey|currentStatus -> burn intervals. Keyed per status, so any status
-// change re-reads the changelog; while the status is unchanged the intervals
-// can't change either (closed ones are history, the open one is recomputed
-// against "now" at render). v2: interval semantics replaced the old start-only cache.
+// issueKey|currentStatus|updated -> burn intervals. `updated` is in the key
+// because the status alone isn't enough: In Progress → Review → In Progress
+// lands on the same status, and a cached open interval would then count the
+// Review time as burn. Any Jira edit bumps `updated` → the changelog is re-read.
+// While the key is unchanged the intervals can't change (closed ones are
+// history, the open one is recomputed against "now" at render).
+// v3: `updated` joined the key.
 const cache = new Map()
-const LS_KEY = 'jiramage-burn-intervals-v2'
+const LS_KEY = 'jiramage-burn-intervals-v3'
+const keyOf = (i, setKey) => `${i.key}|${i.fields.status.name}|${i.fields.updated || ''}|${setKey}`
 try {
-  localStorage.removeItem('jiramage-burn-start-v1') // old-format cache
+  localStorage.removeItem('jiramage-burn-start-v1') // old-format caches
+  localStorage.removeItem('jiramage-burn-intervals-v2')
   for (const [k, v] of Object.entries(JSON.parse(localStorage.getItem(LS_KEY) || '{}'))) {
     cache.set(k, v)
   }
@@ -45,14 +50,16 @@ export function useBurn(issues, { finished = false, statuses = CFG.burnStatuses,
       return finished && isFinishedStatus(name, finishedStatuses) && !!i.fields.parent
     })
     if (!wanted.length) {
-      setBurn({})
+      // keep the SAME object when already empty — a fresh {} re-renders, and a
+      // caller passing a fresh [] each render would loop forever
+      setBurn((prev) => (Object.keys(prev).length ? {} : prev))
       return
     }
     let on = true
     const rebuild = () => {
       const map = {}
       for (const i of wanted) {
-        const intervals = cache.get(`${i.key}|${i.fields.status.name}|${setKey}`)
+        const intervals = cache.get(keyOf(i, setKey))
         if (!intervals || !intervals.length) continue // never entered a burn status
         map[i.key] = {
           mandays: intervalMandays(intervals),
@@ -64,7 +71,7 @@ export function useBurn(issues, { finished = false, statuses = CFG.burnStatuses,
     }
     ;(async () => {
       setBurn(rebuild()) // cached results show immediately
-      const uncached = wanted.filter((i) => !cache.has(`${i.key}|${i.fields.status.name}|${setKey}`))
+      const uncached = wanted.filter((i) => !cache.has(keyOf(i, setKey)))
       // live-burn cards always fetch; finished ones are capped per view
       const live = uncached.filter((i) => isBurnStatus(i.fields.status.name, statuses))
       const done = uncached.filter((i) => !isBurnStatus(i.fields.status.name, statuses))
@@ -74,7 +81,7 @@ export function useBurn(issues, { finished = false, statuses = CFG.burnStatuses,
           missing.slice(b, b + 5).map(async (i) => {
             try {
               const log = await fetchChangelog(i.key)
-              cache.set(`${i.key}|${i.fields.status.name}|${setKey}`, burnIntervals(log, statuses))
+              cache.set(keyOf(i, setKey), burnIntervals(log, statuses))
             } catch {
               // leave uncached — retried next visit
             }

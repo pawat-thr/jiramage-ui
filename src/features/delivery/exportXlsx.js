@@ -1,4 +1,5 @@
 import { QA_CATEGORIES, qaStats } from './deliveryUtils.js'
+import { todayLocalISO } from '../../utils/format.js'
 
 // Round like the UI's fmtPts but keep numbers as numbers for Excel.
 const pts = (n) => (n % 1 ? Number(n.toFixed(1)) : n)
@@ -75,7 +76,7 @@ export async function exportDeliveryXlsx({ release, rows, qaRows, subMap }) {
   XLSX.utils.book_append_sheet(wb, wsDelivery, 'Delivery')
   XLSX.utils.book_append_sheet(wb, wsQa, 'QA Info')
 
-  const day = new Date().toISOString().slice(0, 10)
+  const day = todayLocalISO() // local date (UTC would say yesterday before 07:00 in Bangkok)
   // Release names can contain characters Windows filenames reject (e.g. "#").
   const safeRelease = release.replace(/[\\/:*?"<>|#]+/g, '-').replace(/\s+/g, ' ').trim()
   XLSX.writeFile(wb, `delivery-${safeRelease}-${day}.xlsx`)

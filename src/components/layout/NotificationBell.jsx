@@ -7,7 +7,7 @@ import {
   pruneOldNotifications,
 } from '../../services/notificationsApi.js'
 import { NotifBody } from '../../features/inbox/notifText.jsx'
-import { APP_NAME, CFG } from '../../config/appConfig.js'
+import { APP_NAME, refreshEvery } from '../../config/appConfig.js'
 import { playPing } from '../../utils/notifSound.js'
 import { cx } from '../../utils/ui.js'
 
@@ -74,7 +74,7 @@ export default function NotificationBell({ user }) {
   // Reminder nag: every REFRESH_INTERVAL, a softer ping while unread remain.
   useEffect(() => {
     if (!unread.length) return
-    const t = setInterval(() => playPing(true), CFG.refreshMs)
+    const t = setInterval(() => playPing(true), refreshEvery())
     return () => clearInterval(t)
   }, [unread.length > 0])
 

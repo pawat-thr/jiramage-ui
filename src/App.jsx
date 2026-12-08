@@ -9,13 +9,11 @@ import DashboardPage from './pages/DashboardPage.jsx'
 import LoginPage from './pages/LoginPage.jsx'
 // Every other page is its own lazy chunk: first paint ships only the shell +
 // dashboard; a page's code downloads on first visit (and is then cached).
-const MyTasksPage = lazy(() => import('./pages/MyTasksPage.jsx'))
-const TeamPage = lazy(() => import('./pages/TeamPage.jsx'))
+const TasksPage = lazy(() => import('./pages/TasksPage.jsx'))
 const TeamBoardPage = lazy(() => import('./pages/TeamBoardPage.jsx'))
 const DeliveryPage = lazy(() => import('./pages/DeliveryPage.jsx'))
 const PrBoardPage = lazy(() => import('./pages/PrBoardPage.jsx'))
 const InboxPage = lazy(() => import('./pages/InboxPage.jsx'))
-const IntegrationPage = lazy(() => import('./pages/IntegrationPage.jsx'))
 const SubtaskGenPage = lazy(() => import('./pages/SubtaskGenPage.jsx'))
 const CapacityPage = lazy(() => import('./pages/CapacityPage.jsx'))
 const SettingsPage = lazy(() => import('./pages/SettingsPage.jsx'))
@@ -38,28 +36,10 @@ import {
 import { CFG, teamMembers } from './config/appConfig.js'
 import { ssoStatus } from './services/ssoClient.js'
 import { teamsEnabled, resolveMembership, applyTeamRoster } from './services/teamsApi.js'
+import { buildRoutes, sidebarItemsOf, navKeysOf, routeOf, LEGACY_PATHS } from './config/nav.js'
 
-// PR Review needs Firebase (multi-user Firestore); it only appears in team mode.
-const NAV_ITEMS = [
-  { id: 'dashboard', label: 'Dashboard', path: '/' },
-  { id: 'my', label: 'My Tasks', path: '/my-tasks' },
-  { id: 'team', label: 'Team Task', path: '/team-task' },
-  { id: 'delivery', label: 'Delivery Tracking (beta)', path: '/delivery' },
-  { id: 'gen', label: 'Spec Wizard (beta)', path: '/subtask-gen' },
-  { id: 'capacity', label: 'Capacity Planner (beta)', path: '/capacity' },
-  ...(firebaseEnabled
-    ? [
-        { id: 'board', label: 'Team Board', path: '/team-board' },
-        { id: 'pr', label: 'PR Review', path: '/pr-review' },
-        { id: 'integration', label: 'Integration Plan', path: '/integration' },
-        { id: 'inbox', label: 'Inbox', path: '/inbox' },
-      ]
-    : []),
-  ...(firebaseEnabled ? [{ id: 'teamage', label: 'Teamage', path: '/teamage' }] : []),
-  { id: 'settings', label: 'Settings', path: '/settings' },
-].map((t, i) => ({ ...t, key: String(i + 1) }))
-const NAV_KEYS = Object.fromEntries(NAV_ITEMS.map((t) => [t.key, t.id]))
-const PAGE_TITLES = Object.fromEntries(NAV_ITEMS.map((t) => [t.id, t.label]))
+const ROUTES = buildRoutes(firebaseEnabled)
+const PAGE_TITLES = Object.fromEntries(ROUTES.map((t) => [t.id, t.label]))
 
 // Auth gate: when Firebase is configured, require a session before mounting
 // the shell (so no Jira fetches happen while signed out). /login is a real
@@ -281,20 +261,15 @@ function AppShell({ user, onLogout, membership }) {
   // The URL is the source of truth for the active page.
   const location = useLocation()
   const navigate = useNavigate()
-  // Prefix match so detail routes (/delivery/DX-123, /team-board/<id>, …)
-  // keep their parent page active.
-  const matched = NAV_ITEMS.find(
-    (t) =>
-      t.path !== '/' &&
-      (location.pathname === t.path || location.pathname.startsWith(t.path + '/')),
-  )
-  const tab = (matched || NAV_ITEMS[0]).id
+  const matched = routeOf(ROUTES, location.pathname)
+  const tab = (matched || ROUTES[0]).id
   // Unknown URLs (e.g. /inbox in individual mode, typos) → clean redirect home
   // instead of showing the dashboard under a wrong address.
+  const legacyTarget = LEGACY_PATHS[location.pathname]
   const unknownPath = !matched && location.pathname !== '/'
   const setTab = useCallback(
     (id) => {
-      const item = NAV_ITEMS.find((t) => t.id === id)
+      const item = ROUTES.find((t) => t.id === id)
       if (item) navigate(item.path)
     },
     [navigate],
@@ -305,7 +280,7 @@ function AppShell({ user, onLogout, membership }) {
   const [mobileOpen, setMobileOpen] = useState(false)
   const [modal, setModal] = useState(null) // { kind: 'transition'|'reassign', issue }
 
-  const { toast, showToast, showError } = useToast()
+  const { showToast, showError } = useToast() // stable; the toast state lives in <Toast/>
   const { myIssues, teamIssues, storyIssues, updatedAt, refreshing, refresh, reloadIssueLists } =
     useJiraData(tab, showError)
 
@@ -315,19 +290,22 @@ function AppShell({ user, onLogout, membership }) {
 
   const { defaultRelease } = usePrefs(user)
 
-  // Clear the Team member filter when navigating AWAY from Team Task, so the
-  // page always opens fresh. (Dashboard→Team drill-through still works: it
+  // Clear the Tasks member filter when navigating AWAY from Tasks, so the
+  // page always opens fresh. (Dashboard→Tasks drill-through still works: it
   // sets the filter while entering, not leaving.)
   const prevTab = useRef(tab)
   useEffect(() => {
-    if (prevTab.current === 'team' && tab !== 'team') setTeamNameFilter('')
+    if (prevTab.current === 'tasks' && tab !== 'tasks') setTeamNameFilter('')
     prevTab.current = tab
   }, [tab])
 
   const toggleHide = useCallback(() => setHideDone((v) => !v), [])
+  // Teamage is lead-only — members' sidebars (and so their number keys) skip it.
+  const sidebarItems = useMemo(() => sidebarItemsOf(ROUTES, membership?.role), [membership])
+  const navKeys = useMemo(() => navKeysOf(sidebarItems), [sidebarItems])
   useKeyboardShortcuts({
     enabled: !modal,
-    tabKeys: NAV_KEYS,
+    tabKeys: navKeys,
     onTab: setTab,
     onToggleHide: toggleHide,
   })
@@ -341,12 +319,13 @@ function AppShell({ user, onLogout, membership }) {
   const openTransition = (issue) => setModal({ kind: 'transition', issue })
   const openReassign = (issue) => setModal({ kind: 'reassign', issue })
 
+  if (legacyTarget) return <Navigate to={legacyTarget} replace />
   if (unknownPath) return <Navigate to="/" replace />
 
   return (
     <div className="app-zoom flex min-h-dvh">
       <Sidebar
-        items={NAV_ITEMS.filter((t) => t.id !== 'teamage' || membership?.role === 'lead')}
+        items={sidebarItems}
         teamName={membership?.team || null}
         active={tab}
         onSelect={setTab}
@@ -377,24 +356,14 @@ function AppShell({ user, onLogout, membership }) {
               refreshing={refreshing}
               onPickMember={(name) => {
                 setTeamNameFilter(name)
-                setTab('team')
+                setTab('tasks') // lands on the TEAM view (/tasks, no ?mine)
               }}
             />
           )}
-          {tab === 'my' && (
-            <MyTasksPage
-              issues={myIssues}
-              hideDone={hideDone}
-              onToggleHide={toggleHide}
-              onRefresh={handleRefresh}
-              refreshing={refreshing}
-              onTransition={openTransition}
-              onReassign={openReassign}
-            />
-          )}
-          {tab === 'team' && (
-            <TeamPage
-              issues={teamIssues}
+          {tab === 'tasks' && (
+            <TasksPage
+              myIssues={myIssues}
+              teamIssues={teamIssues}
               hideDone={hideDone}
               nameFilter={teamNameFilter}
               onNameFilter={setTeamNameFilter}
@@ -418,9 +387,6 @@ function AppShell({ user, onLogout, membership }) {
           {tab === 'capacity' && <CapacityPage onNotify={showToast} emails={planEmails} />}
           {tab === 'board' && <TeamBoardPage user={user} onNotify={showToast} />}
           {tab === 'pr' && <PrBoardPage user={user} onNotify={showToast} />}
-          {tab === 'integration' && (
-            <IntegrationPage defaultRelease={defaultRelease} onNotify={showToast} />
-          )}
           {tab === 'inbox' && <InboxPage user={user} onNotify={showToast} />}
           {tab === 'teamage' && <TeamagePage user={user} onNotify={showToast} />}
           {tab === 'settings' && <SettingsPage onNotify={showToast} user={user} />}
@@ -446,7 +412,7 @@ function AppShell({ user, onLogout, membership }) {
         />
       )}
 
-      <Toast toast={toast} />
+      <Toast />
     </div>
   )
 }

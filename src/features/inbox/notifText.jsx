@@ -7,6 +7,12 @@ import Avatar from '../../components/common/Avatar.jsx'
 function notifMessage(n) {
   switch (n.type) {
     case 'pr_status_changed':
+      if (n.via === 'github')
+        return (
+          <>
+            marked your PR <strong>Merged</strong> (merged on GitHub)
+          </>
+        )
       return (
         <>
           changed your PR status to <strong>{n.statusLabel || '…'}</strong>

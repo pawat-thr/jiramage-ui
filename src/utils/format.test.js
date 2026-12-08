@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
+  safeDecode,
   shortName,
   emailUsername,
   uniqueSorted,
@@ -112,5 +113,12 @@ describe('todayLocalISO', () => {
 
   it('matches the strict format', () => {
     expect(todayLocalISO()).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+  })
+})
+
+describe('safeDecode', () => {
+  it('decodes, and never throws on a malformed URL', () => {
+    expect(safeDecode('DX-1%2Fx')).toBe('DX-1/x')
+    expect(safeDecode('%E0')).toBe('%E0')
   })
 })

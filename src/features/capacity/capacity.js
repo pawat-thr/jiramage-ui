@@ -108,13 +108,16 @@ export function reflowFrom(plan, fromDay, { untilDay = null, pin = null } = {}) 
   // ({day, index}) stays where it is — e.g. "this day ACTUALLY took 12pt":
   // the actual stays put (even over capacity) and everything else moves.
   const queue = []
+  let pinnedPts = 0 // the pinned chunk stays put — it's not part of the re-laid queue
   const days = Object.keys(next.days).sort()
   for (const day of days) {
     if (day < fromDay) continue
     const keep = []
     next.days[day].forEach((c, i) => {
-      if (pin && pin.day === day && pin.index === i) keep.push(c)
-      else queue.push({ ...c, origDay: day })
+      if (pin && pin.day === day && pin.index === i) {
+        keep.push(c)
+        pinnedPts += c.points
+      } else queue.push({ ...c, origDay: day })
     })
     if (keep.length) next.days[day] = keep
     else delete next.days[day]
@@ -149,7 +152,7 @@ export function reflowFrom(plan, fromDay, { untilDay = null, pin = null } = {}) 
   // anything that didn't fit inside the window returns to "unplanned"
   const placedTotal = Object.entries(next.days)
     .filter(([d]) => d >= fromDay)
-    .reduce((a, [, cs]) => a + cs.reduce((x, c) => x + c.points, 0), 0)
+    .reduce((a, [, cs]) => a + cs.reduce((x, c) => x + c.points, 0), 0) - pinnedPts
   const queuedTotal = merged.reduce((a, c) => a + c.points, 0)
   return { plan: next, moved, unplaced: queuedTotal - placedTotal }
 }

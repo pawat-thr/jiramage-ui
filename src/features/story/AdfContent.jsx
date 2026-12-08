@@ -1,18 +1,14 @@
 // Minimal renderer for Atlassian Document Format (Jira v3 descriptions/comments).
 // Covers the common nodes; unknown nodes fall back to rendering their children.
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
+import { useEscape } from '../../hooks/useEscape.js'
 
 // Full-size image viewer. Navigating to the attachment URL would DOWNLOAD it
 // (Jira sends Content-Disposition: attachment), so we show it in an overlay —
 // <img> ignores that header. Click anywhere or Esc to close.
 function ImageItem({ att, src }) {
   const [open, setOpen] = useState(false)
-  useEffect(() => {
-    if (!open) return
-    const onKey = (e) => e.key === 'Escape' && setOpen(false)
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [open])
+  useEscape(() => setOpen(false), open) // only the lightbox, not the overlay under it
 
   return (
     <>

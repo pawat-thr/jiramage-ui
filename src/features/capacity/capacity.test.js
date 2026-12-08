@@ -163,6 +163,15 @@ describe('reflowFrom', () => {
     expect(next.days['2026-09-07']).toEqual([{ key: 'A', points: 8 }])
   })
 
+  it('with a pin, still reports the work that fell off the window (pinned chunk not counted as placed)', () => {
+    // Tue: A 4 (actual → 12, pinned); Wed: B 8 + C 8; window ends Wed.
+    let plan = { capacity: {}, days: { '2026-09-29': [{ key: 'A', points: 4 }], '2026-09-30': [{ key: 'B', points: 8 }, { key: 'C', points: 8 }] } }
+    plan = setChunkPoints(plan, '2026-09-29', 0, 12)
+    const { plan: next, unplaced } = reflowFrom(plan, '2026-09-29', { untilDay: '2026-09-30', pin: { day: '2026-09-29', index: 0 } })
+    expect(next.days['2026-09-30']).toEqual([{ key: 'B', points: 8 }])
+    expect(unplaced).toBe(8) // C no longer fits — it was 0 / negative before
+  })
+
   it('reports points that no longer fit inside untilDay', () => {
     let plan = autoPlace(EMPTY, 'A', 16, '2026-09-29').plan // 29th + 30th
     plan = setCapacity(plan, '2026-09-30', 0)

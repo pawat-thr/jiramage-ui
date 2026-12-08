@@ -10,6 +10,16 @@ export function shortName(name) {
 
 export const uniqueSorted = (arr) => [...new Set(arr)].sort()
 
+// decodeURIComponent that never throws (a hand-typed "/delivery/%E0" would
+// otherwise blank the whole app) — falls back to the raw text.
+export function safeDecode(s) {
+  try {
+    return decodeURIComponent(s)
+  } catch {
+    return s
+  }
+}
+
 export const assigneeName = (issue) =>
   issue.fields.assignee ? issue.fields.assignee.displayName : 'Unassigned'
 

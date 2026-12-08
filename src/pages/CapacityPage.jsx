@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react'
+import { useDeferredValue, useEffect, useMemo, useState } from 'react'
 import ModalShell from '../components/common/ModalShell.jsx'
 import IssueDetailModal from '../features/issues/IssueDetailModal.jsx'
 import Spinner from '../components/common/Spinner.jsx'
@@ -99,6 +99,7 @@ export default function CapacityPage({
   const [drag, setDrag] = useState(null)
   const [memberFilter, setMemberFilter] = useState('')
   const [search, setSearch] = useState('')
+  const query = useDeferredValue(search) // typing stays smooth; the table catches up
   const [dockOpen, setDockOpen] = useState(true)
   const [capOpen, setCapOpen] = useState(true)
   const [showUnassigned, setShowUnassigned] = useState(false)
@@ -110,6 +111,8 @@ export default function CapacityPage({
   const [storyReleases, setStoryReleases] = useState({}) // storyKey -> [release names]
   const [emailToId, setEmailToId] = useState({}) // member email -> Jira accountId (for assign-on-drop)
   const [detailKey, setDetailKey] = useState(null) // issue key for the detail overlay
+  const [loadError, setLoadError] = useState(null) // first load failed → message + Retry
+  const [loadTick, setLoadTick] = useState(0)
 
   useEffect(() => {
     let on = true
@@ -131,11 +134,15 @@ export default function CapacityPage({
         setTasks(map)
         await loadReleases(Object.values(map), () => on)
       })
-      .catch((err) => on && onNotify(err.message, true))
+      .catch((err) => {
+        if (!on) return
+        onNotify(err.message, true)
+        setLoadError(err.message)
+      })
     return () => {
       on = false
     }
-  }, [])
+  }, [loadTick])
 
   // Fetch release names for any story keys we haven't resolved yet and merge
   // them in. Failure only degrades the Release filter — never block the page.
@@ -224,7 +231,7 @@ export default function CapacityPage({
   // planned rows grouped by parent story
   const storyGroups = useMemo(() => {
     if (!tasks) return []
-    const q = search.trim().toLowerCase()
+    const q = query.trim().toLowerCase()
     const keys = Object.keys(taskCells).filter((k) => {
       if (memberFilter && ![...(taskOwners[k] || [])].includes(memberFilter)) return false
       const t = tasks[k]
@@ -244,12 +251,12 @@ export default function CapacityPage({
     return [...byStory.values()]
       .map((g) => ({ ...g, rows: g.rows.sort() }))
       .sort((a, b) => a.storyKey.localeCompare(b.storyKey, undefined, { numeric: true }))
-  }, [tasks, taskCells, taskOwners, memberFilter, search, release, storyReleases])
+  }, [tasks, taskCells, taskOwners, memberFilter, query, release, storyReleases])
 
   // unplanned dock (bottom, frozen)
   const dock = useMemo(() => {
     if (!tasks) return []
-    const q = search.trim().toLowerCase()
+    const q = query.trim().toLowerCase()
     return Object.values(tasks)
       .filter((t) => t.statusCategory !== 'done')
       .map((t) => ({ ...t, left: t.points - (allocated[t.key] || 0) }))
@@ -258,7 +265,7 @@ export default function CapacityPage({
       .filter((t) => !release || (storyReleases[t.storyKey] || []).includes(release))
       .filter((t) => !q || [t.key, t.summary, t.storyKey, t.storySummary].some((v) => (v || '').toLowerCase().includes(q)))
       .sort((a, b) => b.left - a.left)
-  }, [tasks, allocated, memberFilter, search, release, storyReleases])
+  }, [tasks, allocated, memberFilter, query, release, storyReleases])
 
   const unassignedCount = useMemo(() => dock.filter((t) => !t.assignee).length, [dock])
   const dockShown = useMemo(
@@ -388,6 +395,23 @@ export default function CapacityPage({
       <div className={card}>
         <div className="px-4 py-12 text-center text-muted">
           No team configured — add <code className="text-accent-bright">{envVar}</code> to .env.
+        </div>
+      </div>
+    )
+  if (tasks === null && loadError)
+    return (
+      <div className={card}>
+        <div className="grid justify-items-center gap-3 px-4 py-12 text-center text-muted">
+          <p>Couldn't load the team's subtasks: {loadError}</p>
+          <button
+            className="rounded-full border border-line bg-panel px-4 py-1.5 text-[13px] text-ink-soft hover:border-accent hover:text-accent-bright"
+            onClick={() => {
+              setLoadError(null)
+              setLoadTick((n) => n + 1)
+            }}
+          >
+            Retry
+          </button>
         </div>
       </div>
     )

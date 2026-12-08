@@ -5,11 +5,11 @@ const ICONS = {
   dashboard: (
     <path d="M4 13h6V4H4zM4 20h6v-5H4zM14 20h6v-9h-6zM14 4v5h6V4z" />
   ),
-  my: <path d="M20 6 9 17l-5-5" />,
-  team: (
+  // checklist: My Tasks + Team Task merged into one page in 0.1.9-beta.2
+  tasks: (
     <>
-      <circle cx="9" cy="8" r="3.5" />
-      <path d="M2.5 20c0-3.5 3-5.5 6.5-5.5s6.5 2 6.5 5.5M16 4.6a3.5 3.5 0 0 1 0 6.8M17.8 14.7c2.2.7 3.7 2.3 3.7 5.3" />
+      <path d="m3.5 6 1.8 1.8L8.5 4.6M3.5 12.5l1.8 1.8 3.2-3.2M3.5 19l1.8 1.8 3.2-3.2" />
+      <path d="M12 6.2h8.5M12 12.7h8.5M12 19.2h8.5" />
     </>
   ),
   pr: (
@@ -41,20 +41,6 @@ const ICONS = {
       <rect x="15.5" y="4" width="5" height="7" rx="1.2" />
     </>
   ),
-  integration: (
-    <>
-      <circle cx="5.5" cy="12" r="2.5" />
-      <circle cx="18.5" cy="5.5" r="2.5" />
-      <circle cx="18.5" cy="18.5" r="2.5" />
-      <path d="M7.8 10.8 16.2 6.7M7.8 13.2l8.4 4.1" />
-    </>
-  ),
-  inbox: (
-    <>
-      <path d="M4 5a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z" />
-      <path d="M4 14h4.5l1.5 2.5h4l1.5-2.5H20" />
-    </>
-  ),
   capacity: (
     <>
       <rect x="3.5" y="5" width="17" height="15.5" rx="2" />
@@ -63,7 +49,7 @@ const ICONS = {
   ),
   teamage: (
     <>
-      {/* membership badge (distinct from the Team Task people icon) */}
+      {/* membership badge */}
       <rect x="4" y="3.5" width="16" height="17" rx="2" />
       <circle cx="12" cy="9.5" r="2.4" />
       <path d="M7.5 16.8c.8-1.8 2.5-2.8 4.5-2.8s3.7 1 4.5 2.8" />

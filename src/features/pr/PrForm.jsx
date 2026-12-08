@@ -1,16 +1,18 @@
-import { useState } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import ModalShell from '../../components/common/ModalShell.jsx'
 import MemberPicker from '../../components/common/MemberPicker.jsx'
 import { teamMembers } from '../../config/appConfig.js'
+import { fetchGithubPrs } from '../../services/githubApi.js'
+import { parsePrUrl, GH_ERROR_TEXT } from './github.js'
 
 const label = 'block text-xs font-medium text-muted mb-1.5'
 const input =
   'w-full rounded-xl border border-line bg-field px-3.5 py-2 text-sm text-ink placeholder:text-muted'
 
-const MEMBERS = teamMembers()
 
 // Create or edit a PR. `pr` present = edit mode.
-export default function PrForm({ pr, onClose, onSubmit }) {
+export default function PrForm({ pr, onClose, onSubmit, githubConnected = false }) {
+  const members = useMemo(() => teamMembers(), []) // read at use time (team config overlay)
   const [title, setTitle] = useState(pr?.title || '')
   const [mainUrl, setMainUrl] = useState(pr?.mainUrl || '')
   const [extraPrs, setExtraPrs] = useState(
@@ -21,6 +23,37 @@ export default function PrForm({ pr, onClose, onSubmit }) {
   const [reviewers, setReviewers] = useState(pr?.reviewers || [])
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState(null)
+  // GitHub lookup of the main link: { state: 'loading'|'ok'|'error', text }
+  const [lookup, setLookup] = useState(null)
+  const autoTitle = useRef('') // the title WE filled — safe to replace again
+
+  // Paste a PR link → fetch it (debounced) and fill an empty Name with the
+  // real PR title. A title the user typed is never overwritten.
+  useEffect(() => {
+    const url = mainUrl.trim()
+    if (!githubConnected || !parsePrUrl(url)) return setLookup(null)
+    let alive = true
+    setLookup({ state: 'loading', text: 'Looking up on GitHub…' })
+    const t = setTimeout(async () => {
+      try {
+        const res = (await fetchGithubPrs([url]))[url]
+        if (!alive) return
+        if (!res?.ok) return setLookup({ state: 'error', text: GH_ERROR_TEXT[res?.error] || 'Not found on GitHub' })
+        setLookup({ state: 'ok', text: `Found on GitHub: ${res.pr.title}` })
+        setTitle((cur) => {
+          if (cur.trim() && cur !== autoTitle.current) return cur
+          autoTitle.current = res.pr.title
+          return res.pr.title
+        })
+      } catch (e) {
+        if (alive) setLookup({ state: 'error', text: e.message })
+      }
+    }, 400)
+    return () => {
+      alive = false
+      clearTimeout(t)
+    }
+  }, [mainUrl, githubConnected])
 
   const toggleReviewer = (email) =>
     setReviewers((r) => (r.includes(email) ? r.filter((e) => e !== email) : [...r, email]))
@@ -79,6 +112,14 @@ export default function PrForm({ pr, onClose, onSubmit }) {
             onChange={(e) => setMainUrl(e.target.value)}
             required
           />
+          {lookup && (
+            <p
+              role="status"
+              className={`mt-1.5 truncate text-xs ${lookup.state === 'ok' ? 'text-success-bright' : lookup.state === 'error' ? 'text-amber' : 'text-muted'}`}
+            >
+              {lookup.text}
+            </p>
+          )}
         </div>
         <div>
           <span className={label}>
@@ -128,7 +169,7 @@ export default function PrForm({ pr, onClose, onSubmit }) {
         <div>
           <span className={label}>Reviewers (at least 1)</span>
           <MemberPicker
-            members={MEMBERS}
+            members={members}
             selected={reviewers}
             onToggle={toggleReviewer}
             emptyHint="No reviewer yet — pick at least one below."

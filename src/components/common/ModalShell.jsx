@@ -1,12 +1,8 @@
-import { useEffect } from 'react'
+import { useEscape } from '../../hooks/useEscape.js'
 import { chip } from '../../utils/ui.js'
 
 export default function ModalShell({ title, subtitle, onClose, wide = false, hideFooter = false, children }) {
-  useEffect(() => {
-    const onKey = (e) => e.key === 'Escape' && onClose()
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  useEscape(onClose)
 
   return (
     <div

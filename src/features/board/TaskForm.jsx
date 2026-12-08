@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import ModalShell from '../../components/common/ModalShell.jsx'
 import MemberPicker from '../../components/common/MemberPicker.jsx'
 import StatusBadge from '../../components/common/StatusBadge.jsx'
@@ -11,7 +11,6 @@ import { cx, chip } from '../../utils/ui.js'
 const label = 'block text-xs font-medium text-muted mb-1.5'
 const input =
   'w-full rounded-xl border border-line bg-field px-3.5 py-2 text-sm text-ink placeholder:text-muted'
-const MEMBERS = teamMembers()
 
 const pill = (active) =>
   cx(
@@ -61,6 +60,7 @@ function Section({ title, children }) {
 }
 
 export default function TaskForm({ task, labels, onClose, onSubmit }) {
+  const members = useMemo(() => teamMembers(), []) // read at use time (team config overlay)
   const [refOn, setRefOn] = useState(task ? !!task.refOn : true)
   const [refKey, setRefKey] = useState(task?.refKey || '')
   const [refSummary, setRefSummary] = useState(task?.refSummary || '')
@@ -253,7 +253,7 @@ export default function TaskForm({ task, labels, onClose, onSubmit }) {
             </div>
             <div>
               <span className={label}>Users</span>
-              <MemberPicker members={MEMBERS} selected={users} onToggle={toggleUser} />
+              <MemberPicker members={members} selected={users} onToggle={toggleUser} />
             </div>
           </div>
         </Section>

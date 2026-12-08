@@ -117,6 +117,7 @@ export function MentionTextarea({ value, setValue, onPost, disabled, placeholder
         return
       }
       if (e.key === 'Escape') {
+        e.preventDefault() // close the list, not the page/modal around it
         setSug(null)
         return
       }

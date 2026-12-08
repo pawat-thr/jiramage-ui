@@ -3,12 +3,17 @@
 // (runtime Firebase overlay + Settings editor), so the two sides can't
 // diverge. Pure JS on purpose: this file must be importable from node.
 
-// "5m" / "30s" / "1h" → ms, or null when the string doesn't parse.
+// "5m" / "30s" / "1h" → ms, or null when the string doesn't parse or is
+// under MIN_INTERVAL_MS ("0m" would make every member's browser refresh Jira
+// in a tight loop — it's shared team config, so one typo floods everyone).
 // (Callers pick their own fallback: vite defaults to 5 minutes, the runtime
 // overlay skips invalid values so the previous value stands.)
+export const MIN_INTERVAL_MS = 30 * 1000
 export const parseInterval = (raw) => {
   const m = /^(\d+)([smh])$/.exec(String(raw || '').trim())
-  return m ? Number(m[1]) * { s: 1000, m: 60000, h: 3600000 }[m[2]] : null
+  if (!m) return null
+  const ms = Number(m[1]) * { s: 1000, m: 60000, h: 3600000 }[m[2]]
+  return ms >= MIN_INTERVAL_MS ? ms : null
 }
 
 export const list = (raw, upper = false) =>
@@ -64,14 +69,13 @@ export function parseWorkDays(str) {
 // `<ENV>__<team>` on the same settings/config doc) and the team's value wins
 // over the shared one: team Firebase > shared Firebase > .env > default.
 export const CONFIG_FIELDS = [
-  { env: 'REFRESH_INTERVAL', key: 'refreshMs', kind: 'interval', hint: 'e.g. 5m, 30s, 1h' },
+  { env: 'REFRESH_INTERVAL', key: 'refreshMs', kind: 'interval', hint: 'e.g. 5m, 30s, 1h (30s minimum)' },
   { env: 'JIRA_PROJECT', key: 'projects', kind: 'listUpper', required: true, perTeam: true, hint: 'Jira project keys, comma-separated (e.g. APP, DX)' },
   { env: 'JIRA_TEAM_FROM', key: 'teamFrom', kind: 'text', required: true, perTeam: true, pattern: /^\d{4}-\d{2}-\d{2}$/, patternHint: 'a date like 2024-05-01', hint: 'only issues created since this date (YYYY-MM-DD)' },
   { env: 'CONFLUENCE_SPEC_SPACE', key: 'specSpace', kind: 'text', perTeam: true, hint: 'Spec Wizard: Confluence space key (empty = all spaces)' },
   { env: 'SUBTASK_PREFIX_BE', key: 'subtaskPrefixBe', kind: 'text', hint: 'Spec Wizard: BE subtask name prefix' },
   { env: 'SUBTASK_PREFIX_FE', key: 'subtaskPrefixFe', kind: 'text', hint: 'Spec Wizard: FE subtask name prefix' },
   { env: 'SUBTASK_PREFIX_QA', key: 'subtaskPrefixQa', kind: 'text', hint: 'Spec Wizard: QA subtask name prefix' },
-  { env: 'INTEGRATION_ROLES', key: 'integrationRoles', kind: 'list', hint: 'Integration Plan target-date columns (e.g. BE, WEB, MOB)' },
   { env: 'BURN_STATUSES', key: 'burnStatuses', kind: 'list', perTeam: true, hint: 'statuses that count as "in development" for burn' },
   { env: 'BURN_FINISHED_STATUSES', key: 'burnFinishedStatuses', kind: 'list', perTeam: true, hint: 'post-dev statuses where burn shows frozen ("used")' },
   { env: 'WORK_TIME', key: 'workTime', kind: 'worktime', hint: 'burn working windows on work days (e.g. 09:30-12:00,13:00-18:30)' },

@@ -10,20 +10,18 @@ v0.1.8 · by MpLab · MIT License · full versions display clean (`v0.1.8`); pre
 
 | Page | Route | Mode | What it does |
 |------|-------|------|--------------|
-| **Dashboard** | `/` | both | Stat tiles, stacked tasks-per-member chart, active-subtask points with **LOAD** (workload heat) and **BURN** (burn vs estimate) bars per member, work-type & status breakdowns; click a member to drill into Team Task |
-| **My Tasks** | `/my-tasks` | both | Your issues, grouped by work type — search, type & status filters; subtasks show their parent story, a **Spec ↗** chip to the matching Confluence page, and a **⚡ Prompt** generator |
-| **Team Task** | `/team-task` | both | Team issues — member/type/status filters, search, transition & reassign actions, Spec/Prompt chips, and a **Burn column**: live burned-vs-estimate meter while a card is in dev, frozen "used X/Y pt" stat after |
+| **Dashboard** | `/` | both | Stat tiles, stacked tasks-per-member chart, active-subtask points with **LOAD** (workload heat) and **BURN** (burn vs estimate) bars per member, work-type & status breakdowns; click a member to drill into Tasks |
+| **Tasks** | `/tasks` | both | Team issues grouped by work type — member/type/status filters, search, transition & reassign actions, **Spec ↗** chips to the matching Confluence page, **⚡ Prompt** generator, and a **Burn column** (live burned-vs-estimate meter while in dev, frozen "used X/Y pt" after). The **"My tasks only"** chip (`/tasks?mine=1`) switches to your own issues; old `/my-tasks` + `/team-task` links redirect here |
 | **Delivery Tracking (beta)** | `/delivery` | both | PM view of a Release: overall & per-role (FE/BE/QA) point progress, **Prefix filter** (configured subtask prefixes — narrows the list, summary stays release-wide), **QA Info view** (10 QA categories, frozen columns, type×state filter), Excel-style table sorted least-done-first, **.xlsx export** (Delivery + QA sheets), story detail at `/delivery/DX-123` and nested subtask detail at `/delivery/DX-123/DX-456` |
 | **Spec Wizard (beta)** | `/subtask-gen` | both | Search a story → its mentioned Confluence specs become a subtask checklist in **BE / FE / QA role tabs** (QA = the standard 9-pattern checklist), with dedupe against existing subtasks, per-row assignee + points, and per-role bulk create |
 | **Capacity Planner (beta)** | `/capacity` | both* | Monthly planning calendar for the team (1 pt = 1 hour, 8 pt/day): per-member **capacity strip** (leave/half/full days, overload in red), task rows **grouped by story** with a frozen task card, drag-and-drop scheduling, **⚡ auto-place** (fills free capacity day by day), **Save + Reflow** for delays (actual stays pinned, moved work marked ⚠ delayed), a frozen **unplanned dock** grouped by story with per-story "Plan all", **grooming flow** (unassigned subtasks shown amber — dropping one on a member's row assigns it in Jira AND plans it), member/release filters + story-aware search. *Plans persist via Firebase (`qaPlan`); works unsaved without it |
-| **Integration Plan** | `/integration` | team | Per-release planning grid synced from Jira on demand — frozen Key/Name/Status + editable Env, per-role target dates (roles configurable), Remark; local edits with an explicit batch **Save** button |
 | **Team Board** | `/team-board` | team | Label-grouped task board — link a ref story or internal work, assign users (scales to 20+), ENV, sprint start, target date (overdue in red); owner edits, anyone moves status |
-| **PR Review** | `/pr-review` | team | Post GitHub PRs, assign reviewers, **"Waiting for your review"** section on top, status changes, comments with **@mentions** — live via Firestore |
-| **Inbox** | `/inbox` | team | Notification history (review assignments, status changes on your PRs, comments, mentions) — All/Unread tabs, mark read, delete |
+| **PR Review** | `/pr-review` | team | Post GitHub PRs, assign reviewers, **"Waiting for your review"** section on top, status changes, comments with **@mentions** — live via Firestore. **Connect GitHub** (optional) adds live PR state, CI checks, reviews and size to every card, flips a card to **Merged** when GitHub merges it, shows the **files changed + diff** on the PR page, and fills the PR title from the link |
+| **Inbox** | `/inbox` | team | Not in the sidebar — open it from the header bell's **View all in Inbox**. Notification history (review assignments, status changes on your PRs, comments, mentions) — All/Unread tabs, mark read, delete |
 | **Teamage** | `/teamage` | team | Team membership management — **leads only** (from `TEAM_LEADS`): add/remove members of your team, see who added whom. Members are what a signed-in user "belongs to"; someone in no team gets a "No team yet" landing page until a lead adds them |
 | **Settings** | `/settings` | both | Your settings (theme, notification sound, team-shared **Dev Prompt template**, account/password), **Team configuration** (see below), and the read-only "Fixed · .env" zone |
 
-Detail views have URLs too (`/delivery/DX-123[/DX-456]`, `/subtask-gen/DX-123`, `/integration/DX-123`, `/team-board/<id>`, `/pr-review/<id>`) — deep-linkable, browser back/forward works. Everywhere a subtask appears (task tables, planner, story details), clicking its name opens a **full detail overlay** (status, points, parent story, rich description, comments) with in-overlay navigation to the parent/siblings — where you can also **comment on any card** (with @mentions that notify via Jira, and pasted/attached pictures) and **edit a subtask's points** (writes act as the API-token user). Unknown URLs redirect home; `/login` bounces signed-in users to the dashboard.
+Detail views have URLs too (`/delivery/DX-123[/DX-456]`, `/subtask-gen/DX-123`, `/team-board/<id>`, `/pr-review/<id>`) — deep-linkable, browser back/forward works. Everywhere a subtask appears (task tables, planner, story details), clicking its name opens a **full detail overlay** (status, points, parent story, rich description, comments) with in-overlay navigation to the parent/siblings — where you can also **comment on any card** (with @mentions that notify via Jira, and pasted/attached pictures) and **edit a subtask's points** (writes act as the API-token user). Unknown URLs redirect home; `/login` bounces signed-in users to the dashboard.
 
 ## Highlights
 
@@ -36,9 +34,9 @@ Detail views have URLs too (`/delivery/DX-123[/DX-456]`, `/subtask-gen/DX-123`, 
 - **Long lists stay short**: issue tables render 50 rows per type group ("Show 50 more" / "Show all"), group headers fold on click — a 3,000-row view stays a one-screen page
 - Auto-refresh (default **5 min**), paginated fetch of **all** matching issues
 - Collapsible sidebar (icon rail / mobile drawer), fully responsive (tables scroll sideways on phones), 80% UI density (popups full-size)
-- Keyboard shortcuts `1–9` switch pages; `h` toggles active-only (suppressed while a popup is open)
+- Keyboard shortcuts `1–9` switch pages (in sidebar order); `h` toggles active-only (suppressed while a popup is open)
 - Release/story-point custom fields auto-configured (overridable via env)
-- **200 unit tests** + a 16-check **headless-Chrome e2e smoke suite**
+- **332 unit tests** + a 31-check **headless-Chrome e2e smoke suite**
 
 ## Setup
 
@@ -69,7 +67,6 @@ JIRA_TEAM_FROM=2024-05-01
 #SUBTASK_PREFIX_BE=[BE]
 #SUBTASK_PREFIX_FE=[FE]
 #SUBTASK_PREFIX_QA=[QA]
-#INTEGRATION_ROLES=BE,WEB,MOB
 #WORK_TIME=09:30-12:00,13:00-18:30
 #WORK_DAYS=Mon,Tue,Wed,Thu,Fri
 ```
@@ -86,16 +83,17 @@ Individual mode hides everything Firebase-backed (Team Board, PR Review, Inbox, 
 
 ## Team mode (Firebase, optional)
 
-Add your Firebase web config (`VITE_FIREBASE_*` vars — see `.env.example`) and the app switches to team mode, unlocking Team Board / PR Review / Inbox / Integration Plan / Teamage, synced preferences, the team-wide Dev Prompt template, **Team configuration** (+ audit log), **Capacity Planner persistence**, and **profile pictures**.
+Add your Firebase web config (`VITE_FIREBASE_*` vars — see `.env.example`) and the app switches to team mode, unlocking Team Board / PR Review / Inbox / Teamage, synced preferences, the team-wide Dev Prompt template, **Team configuration** (+ audit log), **Capacity Planner persistence**, and **profile pictures**.
 
 **Login — two options:**
 
 - **Atlassian SSO (recommended)**: set `ATLASSIAN_CLIENT_ID/SECRET` + the Firebase service-account key (see `.env.example` + `docs/PLAN-ORG-SSO.md`). The login page becomes one "Continue with Atlassian" button — **no passwords anywhere**, every Jira write acts as the signed-in person, and `JIRA_EMAIL`/`JIRA_TOKEN` can be left empty. **The whitelist = Firebase Auth users**: add someone in Console → Authentication → Users (any throwaway password — it's never used) and they can sign in; delete them to revoke.
+- **GitHub for PR Review (optional)**: create a GitHub App, put its `GITHUB_CLIENT_ID` (the `Iv…` Client ID, not the App ID) / `GITHUB_CLIENT_SECRET` / `GITHUB_REPOS` in `.env` (see `.env.example` + `docs/PLAN-PR-GITHUB.md`). Each person clicks **Connect GitHub** on PR Review and signs in as themselves; read-only, tokens stay in the dev server.
 - **Email/password (legacy)**: without SSO creds, the classic flow stays — login restricted to the `TEAM_EMAILS` roster, first-login password setup, change-password in Settings.
 
 **Teams (Teamage)**: define teams + leads in env (`TEAMS=mp,aoa` / `TEAM_LEADS=...`, parallel lists). Leads manage members on the Teamage page; a member's team decides whose data the whole app shows (the sidebar says "for team X"). Signed-in users in no team get a "No team yet" page until a lead adds them. Leave `TEAMS` empty to skip teams entirely (env roster for everyone). *Former `/jiramage/qa` users: QA Mode was retired in 0.1.9 — make QA a team instead.*
 
-Firebase console setup: enable **Authentication → Email/Password**, create a **Firestore** database, and publish **`firestore.rules`** (the file in this repo is the source of truth — paste it in Build → Firestore → Rules whenever it changes). Collections used: `prs` (+comments), `tasks`, `labels`, `notifications`, `userPrefs`, `settings` (incl. `settings/config` + append-only `settings/config/history`), `integration`, `qaPlan`, `profiles`, `teams` (members).
+Firebase console setup: enable **Authentication → Email/Password**, create a **Firestore** database, and publish **`firestore.rules`** (the file in this repo is the source of truth — paste it in Build → Firestore → Rules whenever it changes). Collections used: `prs` (+comments), `tasks`, `labels`, `notifications`, `userPrefs`, `settings` (incl. `settings/config` + append-only `settings/config/history`), `qaPlan`, `profiles`, `teams` (members).
 
 > Client-side pieces of the allowlist/lead checks suit a trusted internal team; SSO already moved identity + whitelist server-side, and the hosted deployment (0.2.0, `docs/PLAN-ORG-SSO.md`) hardens the rest.
 
@@ -112,24 +110,25 @@ src/
 │   ├── story/      # StoryDetail (any issue, reused by the detail overlay), AdfContent (Jira rich-text renderer), releaseNames
 │   ├── delivery/   # deliveryUtils, ReleaseSummary, QASummary, exportXlsx (lazy SheetJS)
 │   ├── board/      # TaskForm, LabelForm, TaskDetail, boardConstants
-│   ├── pr/         # PrForm, PrDetail, mentions (@autocomplete), PrStatusBadge, prConstants
+│   ├── pr/         # PrForm, PrDetail, mentions (@autocomplete), PrStatusBadge, prConstants, github.js (PR link parser + GraphQL/normalize, shared with the server), useGithub, GithubPr (live strip + Connect), PrChanges + diff.js (files changed + diff)
 │   ├── inbox/      # notifText (shared notification row)
 │   └── capacity/   # capacity.js — the pure planning engine (Capacity Planner)
-├── pages/          # One component per page (see table above) + LoginPage, SubtaskGenPage, IntegrationPage
+├── pages/          # One component per page (see table above) + LoginPage, SubtaskGenPage
 ├── hooks/          # useJiraData, useAuth, usePrefs, useTheme, useToast, useKeyboardShortcuts
-├── services/       # jiraApi (REST+JQL), firebase, firebaseAuth, configApi (team config + audit log), qaPlanApi, prApi, teamBoardApi, prefsApi, notificationsApi, settingsApi, integrationApi
+├── services/       # jiraApi (REST+JQL), firebase, firebaseAuth, configApi (team config + audit log), qaPlanApi, prApi, teamBoardApi, prefsApi, notificationsApi, settingsApi, githubApi
 ├── utils/          # format, ui (Tailwind recipes), password, prefs, theme, typeColors, notifSound (Web Audio ping)
 ├── config/         # appConfig (injected config + teamMembers roster), configFields (shared field spec: vite + runtime)
 └── styles/         # global.css — Tailwind @theme tokens, light/dark (gradient), zoom density
+server/             # dev-server plugins: ssoPlugin (Atlassian SSO + /jira proxy), githubPlugin (Connect GitHub + read-only /github/prs, /github/files, /github/blob)
 e2e/                # smoke.mjs — headless-Chrome UI automation (npm run test:e2e)
 ```
 
 ## Testing
 
 ```bash
-npm test            # 200 unit tests / 32 files (Vitest + React Testing Library), fully offline
+npm test            # 332 unit tests / 47 files (Vitest + React Testing Library), fully offline
 npm run test:watch  # watch mode
-npm run test:e2e    # 16-check UI smoke: boots a dev server (individual mode) + headless Chrome
+npm run test:e2e    # 31-check UI smoke: boots a dev server (individual mode) + headless Chrome
 ```
 
 Unit tests are colocated (`*.test.js(x)`); Jira/Firebase seams are mocked with `vi.mock`. Coverage includes the capacity planning engine (auto-place, reflow/pin/delay semantics), the team-config precedence rules + validators, the team roster, burn math, spec matching, delivery rollups, and table paging/collapse. The e2e suite exercises every page against real Jira data (planner, detail overlay, and team-config section included), verifies routing guards and phone-width responsiveness, self-skips data-dependent checks when the team has no active subtasks, and exits non-zero on failure (CI-ready). It needs Google Chrome (`CHROME_PATH` overrides the binary) and a valid `.env`.

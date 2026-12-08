@@ -53,14 +53,18 @@ async function linksForParents(keys) {
   const missing = keys.filter((k) => !parentLinksCache.has(k))
   if (missing.length) {
     // Descriptions in bulk (smart links inside the story text)…
-    const descIssues = await fetchDescriptionsForKeys(missing).catch(() => [])
+    let descFailed = false
+    const descIssues = await fetchDescriptionsForKeys(missing).catch(() => {
+      descFailed = true // links from the story text are missing → don't persist them
+      return []
+    })
     const descMap = Object.fromEntries(descIssues.map((i) => [i.key, i.fields?.description]))
     // …plus remote links ("mentioned on" Confluence pages), 5 at a time.
     for (let i = 0; i < missing.length; i += 5) {
       await Promise.all(
         missing.slice(i, i + 5).map(async (key) => {
           const links = extractAdfLinks(descMap[key])
-          let ok = true
+          let ok = !descFailed
           try {
             const remote = await fetchRemoteLinks(key)
             for (const r of remote || []) {

@@ -3,6 +3,15 @@ import { parseInterval, list, CONFIG_FIELDS, parseFieldRaw, validateFieldRaw } f
 
 const field = (env) => CONFIG_FIELDS.find((f) => f.env === env)
 
+describe('parseInterval minimum', () => {
+  it('refuses intervals under 30s (0m would refresh in a tight loop for the whole team)', () => {
+    expect(parseInterval('0m')).toBeNull()
+    expect(parseInterval('0s')).toBeNull()
+    expect(parseInterval('29s')).toBeNull()
+    expect(validateFieldRaw(CONFIG_FIELDS.find((f) => f.env === 'REFRESH_INTERVAL'), '0m')).toMatch(/30s minimum/)
+  })
+})
+
 describe('parseInterval', () => {
   it('parses s/m/h', () => {
     expect(parseInterval('30s')).toBe(30000)

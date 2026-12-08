@@ -72,9 +72,11 @@ export default function StoryDetail({ storyKey, onBack, hideBack = false, backLa
   if (error) {
     return (
       <div className="grid gap-4">
-        <button className="justify-self-start rounded-full border border-line bg-panel px-4 py-1.5 text-[13px] text-ink-soft hover:border-line-strong hover:text-ink" onClick={onBack}>
-          ← {backLabel}
-        </button>
+        {!hideBack && (
+          <button className="justify-self-start rounded-full border border-line bg-panel px-4 py-1.5 text-[13px] text-ink-soft hover:border-line-strong hover:text-ink" onClick={onBack}>
+            ← {backLabel}
+          </button>
+        )}
         <div className={card}>
           <div className={emptyState}>Failed to load {storyKey}: {error}</div>
         </div>
@@ -321,7 +323,10 @@ function PointsEditor({ issueKey, value, onSaved }) {
         onChange={(e) => setVal(e.target.value)}
         onKeyDown={(e) => {
           if (e.key === 'Enter') save()
-          if (e.key === 'Escape') setEditing(false)
+          if (e.key === 'Escape') {
+            e.preventDefault() // cancel the edit, keep the overlay open
+            setEditing(false)
+          }
         }}
       />
       <button
@@ -373,6 +378,9 @@ function CommentBox({ issueKey, onPosted }) {
   // accountIds of non-team users picked from the live-search dropdown,
   // keyed by lowercase token — saves re-searching them at post time.
   const picked = useRef({})
+  // pictures already uploaded for THIS file list — a retry after a failed
+  // comment post reuses them instead of attaching duplicates to the card
+  const uploadedFor = useRef({ files: null, images: [] })
 
   const addFiles = (list) => {
     const imgs = [...list].filter((f) => f.type.startsWith('image/'))
@@ -386,9 +394,12 @@ function CommentBox({ issueKey, onPosted }) {
     try {
       // 1) pictures → issue attachments
       let images = []
-      if (files.length) {
+      if (files.length && uploadedFor.current.files === files) {
+        images = uploadedFor.current.images
+      } else if (files.length) {
         const uploaded = await uploadAttachments(issueKey, files)
         images = uploaded.map((a) => ({ filename: a.filename, url: a.content }))
+        uploadedFor.current = { files, images }
       }
       // 2) @names → accountIds: team roster first, then dropdown picks, then
       //    a last-chance exact Jira lookup for names typed without picking

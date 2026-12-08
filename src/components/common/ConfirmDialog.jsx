@@ -1,4 +1,4 @@
-import { useEffect } from 'react'
+import { useEscape } from '../../hooks/useEscape.js'
 import { chip } from '../../utils/ui.js'
 
 export default function ConfirmDialog({
@@ -9,11 +9,7 @@ export default function ConfirmDialog({
   onConfirm,
   onClose,
 }) {
-  useEffect(() => {
-    const onKey = (e) => e.key === 'Escape' && !busy && onClose()
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose, busy])
+  useEscape(() => !busy && onClose())
 
   return (
     <div

@@ -2,178 +2,197 @@
 
 > Purpose: full working context for Jiramage development. If you (Claude) are
 > reading this in a fresh session, this file + the docs/ changelogs + the code
-> are everything you need. Last updated: 2026-10-01, at v0.1.8 FINAL (tagged);
-> next up: v0.1.9-beta — the LAST demo version before 0.2.0.
+> are everything you need. Last updated: 2026-10-26, at **v0.1.9-beta.2**
+> (commit `852de0d` pushed) **+ one big UNCOMMITTED round on top** — see
+> "Current state" below. beta.2 is the LAST demo version before 0.2.0.
 
 ## Who / what
 
 - User: **pawat.t** (MpLab, orbitdigital, Thai dev team). Communicates in short
-  informal English; "Capa page" = Capacity Planner, "manu" = menu, etc.
+  informal English; "Capa page" = Capacity Planner, "bottom" = button, etc.
+  Their own Jira account displays as **"[Orbit][BE]Pawat T. (BANK)"** — rows
+  showing assignee "BANK" ARE the user.
 - Project: **jiramage-ui** — React 18 + Vite 5 + Tailwind v4 internal Jira
   dashboard. Two modes:
   - **individual mode**: Jira only, zero Firebase (env `VITE_FIREBASE_API_KEY`
     missing/REPLACE → firebase pages hidden, everything else works)
   - **team mode**: + Firebase (auth, Firestore: team board, PR review, inbox,
-    integration plan, settings, qaPlan)
-- **QA Mode: RETIRED in v0.1.9** (was `/jiramage/qa`) — superseded by
-  Teamage teams; a QA team is just a team now. Planner lives at
-  src/pages/CapacityPage.jsx + src/features/capacity/capacity.js.
+    settings, capacity plans, Teamage teams; Integration Plan REMOVED in
+    beta.2)
+- Team members on Firestore team **mp**: pawat.t (lead), peradone.c,
+  tanawat.k. QA Mode retired; a QA team is just a Teamage team now.
 
 ## Hard rules (user-set — do not violate)
 
-1. **The beta-era unit-test freeze is OVER** (lifted at the 0.1.8 release):
-   new features should come with tests again. Suite now: 200 unit tests /
-   32 files + 16 e2e smoke checks.
+1. **New features come with tests.** Suite now: **332 unit tests / 47 files**
+   + **31 e2e smoke checks** (`node e2e/smoke.mjs`, real Jira READS only).
 2. **User commits themselves.** Never commit/push unless explicitly asked.
-3. **.env edits: only append complete lines at the END of the file.** A splice
-   once corrupted the user's QA_EMAILS line — never edit mid-file.
-4. Deployment is deferred to **0.2.0**; until then everything is local-only
-   (dev proxy holds the Jira token, that's accepted for now).
-5. Per-version changelog lives in `docs/v0.1.8.md` (one file per version);
-   known issues in `docs/KNOWN-ISSUES.md`. Update the changelog with every
-   feature/fix.
-6. Version format: pre-release shows git hash (`v0.1.8-beta.2+<hash>` via
-   `__APP_VERSION__` in vite.config.js); full releases show clean.
+   (When asked: attribution lines per the session's system reminder.)
+3. **.env edits: only append complete lines at the END of the file.** Never
+   splice mid-file. `.env` + `serviceAccount.json` are gitignored — NEVER
+   commit them.
+4. Deployment deferred to **0.2.0**; local-only until then.
+5. Changelog per version (`docs/v0.1.9.md` now); known issues in
+   `docs/KNOWN-ISSUES.md`. Update with every feature/fix.
+6. **Firestore bulk mutations**: snapshot to disk FIRST, PATCH only with
+   `?updateMask.fieldPaths=...`, verify after (memory rule from the Oct-9
+   incident). Build REST URLs from the listed doc `name` and re-encode the
+   final id segment (`encodeURIComponent`) — raw `|` vs `%7C` once created
+   junk docs AND left real rows unstamped.
+7. Never write to real Jira from tests (reads OK; Jira search is POST — don't
+   mock all non-GETs).
 
 ## How to verify work (established pattern)
 
-- `npm run build` then `npm test -- --run` (**200 tests / 32 files** must stay
-  green) then `npm run test:e2e` (16-check headless-Chrome smoke suite;
-  data-dependent checks auto-skip with `[skip]` when the team has zero active
-  subtasks).
-- Manual browser verification: start
-  `KEYCLOAK_ISSUER= VITE_FIREBASE_API_KEY=REPLACE-disabled npx vite --port 5198 --strictPort`
-  (individual mode, no login), then drive puppeteer-core via
-  `await import('file:///<repo>/node_modules/puppeteer-core/lib/puppeteer/puppeteer-core.js')`
-  with Chrome at `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`.
-  Screenshot, LOOK at the screenshot, iterate. Kill the server when done.
-- When testing writes (e.g. Jira assign PUT), intercept the request in
-  puppeteer — never write to real Jira from tests.
-- Synthetic DragEvents need tick separation (dragstart → wait → dragover →
-  wait → drop) or React state hasn't flushed — that's a test artifact, not an
-  app bug.
-- Python .replace() edits MUST assert the old string exists + is unique before
-  writing (silent no-ops caused stale-UI bugs before).
+- `npm run build` → `npx vitest run` (332/47 green) → `node e2e/smoke.mjs`
+  (30 checks; spawns its own vite :5199, individual mode; data-dependent
+  checks `[skip]` cleanly).
+- Manual browser verification: temp probe script copied into `e2e/.tmp-*.mjs`
+  (puppeteer-core resolves only from the project dir), spawn vite on a spare
+  port with `VITE_FIREBASE_API_KEY: 'REPLACE-disabled'`, Chrome at
+  `/Applications/Google Chrome.app/Contents/MacOS/Google Chrome`. Screenshot,
+  LOOK at the screenshot (phone 390px AND desktop 1440px), iterate, DELETE the
+  tmp files. NOTE: resizing the viewport mid-session reloads the SPA — set the
+  phone viewport before navigation.
+- Python .replace() edits MUST assert the old string exists + is unique.
+- Dev StrictMode double-fires effects/requests; prod doesn't — measure perf in
+  context before blaming the app.
 
 ## Architecture map (key files)
 
-- `src/App.jsx` — main shell; NAV_ITEMS; URL = source of truth; unknown paths
-  redirect home. Main-mode Capacity Planner is wired here with
-  `TEAM_PLAN_EMAILS` (CFG.email + CFG.teamEmails), `fetchTeamIssues`,
-  labels "member"/"TEAM_EMAILS".
-- `src/qa/QaApp.jsx` — QA shell (own NAV: dashboard/team-task/capacity),
-  exact-match-first routing (base path must not swallow sub-paths).
-- `src/qa/QaCapacityPage.jsx` (~830 lines) — **the Capacity Planner, shared by
-  both modes** via props: `emails`, `fetchIssues`, `teamLabel`, `envVar`
-  (defaults = QA mode). Layout: toolbar (month nav, member select, Release
-  FilterMenu, story-aware search, legend) → one table (capacity strip rows on
-  top, then task rows grouped by story, frozen 280px left column) → sticky
-  bottom dock of unplanned subtasks grouped by story.
-  - SUBTASKS ONLY (`fields.parent` required) — stories must never be plannable.
-  - assignee mapping: `emailAddress` OR accountId→email fallback via
-    `resolveAccountIds` (Atlassian privacy can hide emails!).
-  - grooming flow: also fetches `fetchUnassignedIssues()`; unassigned subtasks
-    show amber tag, hidden by default behind "unassigned (n)" toggle;
-    **dropping one on a member's capacity row assigns it in Jira AND plans it**.
-  - Release filter: stories fetched for `releaseNames()`; storyKey→releases map
-    filters calendar + dock.
-- `src/qa/capacity.js` — pure engine: `autoPlace` (fills free capacity
-  day-by-day), `reflowFrom` (re-lays from a day; `pin` keeps an "actual" chunk
-  in place; later-landing chunks marked `delayed`), `capacityOf` (override
-  wins, weekends 0, default 8), month-clamped via `untilDay`. 1 point = 1 hour,
-  8 pt/day.
-- `src/services/qaPlanApi.js` — Firestore `qaPlan` collection, doc id
-  `encodeURIComponent(email|YYYY-MM)`, whole-doc save (last-write-wins — known
-  issue, fix before 0.2).
-- `src/services/jiraApi.js` — all Jira calls through `/jira` dev proxy (regex
-  key `'^/jira/'` in vite.config.js — do NOT change to a plain prefix, it broke
-  `/jiramage/*` sub-site paths). Notable: `fetchTeamIssues`, `fetchQaIssues`,
-  `fetchUnassignedIssues` (assignee is EMPTY), `fetchStories`, `fetchChangelog`
-  (paginated), `assignIssue`, `resolveAccountIds` (cached).
-- `src/features/issues/IssueTable.jsx` — shared task table: type-grouped, each
-  group renders ≤50 rows + "Show 50 more"/"Show all", header click collapses
-  group (fixed 3,000-row endless scroll). BurnMeter lives here.
-- `src/features/issues/useBurn.js` + `burn.js` — burn tracking from Jira
-  changelogs: interval-based (status ping-pong safe), working schedule from
-  `WORK_TIME` + `WORK_DAYS` config (default Mon–Fri 9:30–12:00 + 13:00–18:30;
-  WORK_DAYS also drives planner day-off capacity via isDayOff), 1 manday =
-  8 pt; finished stats subtask-only, 150-fetch cap, progressive render;
-  localStorage cache `jiramage-burn-intervals-v2`. Status sets from env:
-  `BURN_STATUSES`, `BURN_FINISHED_STATUSES`, `QA_BURN_STATUSES=In Progress`,
-  `QA_BURN_FINISHED_STATUSES=Done`.
-- Spec chips: token-run matching of subtask names vs Confluence links;
-  cache key is version-stamped; failed fetches never persisted.
-- `firestore.rules` — blocks incl. `qaPlan` and the append-only
-  `settings/config/history` (both published). Any NEW block needs a republish
-  reminder to the user.
-- `e2e/smoke.mjs` — the 16-check suite; spawns its own vite on port 5199.
-- Pages are LAZY chunks (React.lazy in App.jsx/QaApp.jsx) + manualChunks for
-  react/firebase vendors — keep new pages lazy; planner hover uses imperative
-  `traceTask` (data-task-trace + .task-hover class), never hover state.
+- `src/App.jsx` — shell; URL = source of truth. Membership effect gated on
+  `cfgReady` (TEAMS can come from Firebase); `applyTeamConfig` re-runs after
+  `applyTeamRoster`; `freshCfgRef`/`configDiffers` handle the staleness race.
+  `planEmails` memo lives in **AppShell** (not App). Reassign/Transition
+  modals mount here.
+- **Teams (full data isolation, beta.2)** — `src/services/teamsApi.js`:
+  `activeTeamSlug()/teamStamp()/inActiveTeam()`; every Firestore create is
+  stamped `{team}`, reads filter in-memory; teams-off = passthrough.
+- **Config system** — `src/config/configFields.js` is THE shared field spec
+  (14 fields; kinds incl. `listLower`): vite build-time + runtime overlay +
+  Settings editor. `perTeam: true` fields (Dev Prompt via settingsApi, plus
+  JIRA_PROJECT, JIRA_TEAM_FROM, CONFLUENCE_SPEC_SPACE, BURN_STATUSES,
+  BURN_FINISHED_STATUSES) store as `<ENV>__<team>` on the same
+  `settings/config` doc; precedence **team Firebase > shared Firebase > .env >
+  default** (`storeKeyOf`/`keysOf` in `src/services/configApi.js`).
+  **TEAMS / TEAM_LEADS are shared Firebase config** (`listLower`) — one save
+  turns teams ON for every member regardless of local .env (root cause of the
+  unstamped-PR bug: peradone's client ran teams-off and wrote stampless docs).
+  Firestore `settings/config` is seeded `TEAMS=mp`, `TEAM_LEADS=pawat.t@…`.
+- `src/pages/SettingsPage.jsx` — two `ConfigEditor` boxes: team box (perTeam
+  fields, keys `JIRA_PROJECT__mp`) + shared box (ALL fields, `sharedKeys`,
+  "fallback" chip); history sliced per box; slim Fixed-config view when
+  Firebase is on.
+- `src/services/jiraApi.js` — all calls through `/jira` dev proxy (regex key
+  `'^/jira/'` in vite.config.js — don't change). Notable: `fetchStoriesByKeys`
+  (chunked `key in (…)` — the capacity perf fix), `fetchUnassignedIssues`
+  (narrowed JQL), `searchUsers`, `assignIssue` (accountId `null` = unassign),
+  `fetchIssuePeople` (reporter+assignee for the Reassign modal),
+  `resolveAccountIds` (cached), `MENTION_RE` + `jiraMentionToken` (email
+  username, else squashed displayName), ADF builders (`textToAdf`,
+  `commentAdf`).
+- `src/features/pr/mentions.jsx` — `MentionTextarea`: local candidates +
+  optional async `search` prop (debounced 250ms, out-of-order guard) + `onPick`
+  (carries accountId). Jira comment box (StoryDetail) searches ALL Jira users;
+  PR-board comments stay team-only ON PURPOSE (they notify in-app).
+- `src/features/story/StoryDetail.jsx` — card detail (page + overlay).
+  CommentBox: mentions resolve team roster → dropdown picks → exact-token
+  Jira lookup at post time. Comments card needs `overflow-visible!` (the
+  shared `card` util has `overflow-hidden`, which clips the mention dropdown —
+  same fix as PrDetail).
+- `src/features/story/AdfContent.jsx` — ADF renderer; root container has
+  `min-w-0 [overflow-wrap:anywhere]` (a 400-char Datadog URL once widened the
+  whole card grid → phone sideways scroll, DX-34150).
+- `src/features/issues/ReassignModal.jsx` — assign modal with SUGGESTIONS
+  rows (avatar style, NO emoji — user rejected "AI website" chips): "Assign
+  to me" (auth user else CFG.email; resolves accountId on click), reporter
+  ("Reporter of this card"), "Unassign" (dashed avatar, accountId null). Rows
+  hide when pointless.
+- `src/pages/CapacityPage.jsx` — planner (shared engine in
+  `src/features/capacity/capacity.js`). First load = team's tasks only
+  (`fetchStoriesByKeys` for releases); unassigned cards are LAZY behind the
+  "load unassigned" button (`unassignedState` idle|loading|loaded). Measured:
+  7.3s→2.5s first load.
+- `src/config/nav.js` — THE route map (pure, tested): `buildRoutes`,
+  `sidebarItemsOf` (Inbox `inSidebar:false`, Teamage lead-only), `navKeysOf`
+  (1–9 in visible sidebar order), `LEGACY_PATHS` (/my-tasks → /tasks?mine=1).
+- `src/pages/TasksPage.jsx` — merged My Tasks + Team Task; `?mine=1` toggle
+  switches to the myIssues dataset.
+- **GitHub (PR Review Level 1)** — `server/githubPlugin.js` = GitHub App
+  user OAuth ("Connect GitHub", cookie `jm_gh`, in-memory sessions, 8h
+  token refresh) + read-only `/github/prs` + `/github/files` + `/github/blob` (server builds the GraphQL;
+  `GITHUB_REPOS` allowlist; CSRF origin check). Pure helpers shared with the
+  browser: `src/features/pr/github.js`. UI: `useGithub`, `GithubPr.jsx`.
+  `GITHUB_CLIENT_ID` must be the `Iv…` Client ID, not the numeric App ID.
+- `e2e/smoke.mjs` — 31 checks (GitHub routes: server-side only) incl. settings boxes, capacity lazy-unassigned,
+  mention/assign UI (read-only), phone overflow.
+- Pages are LAZY chunks; moved CFG fields must be read at render/call time
+  (module-level captures break the config overlay).
 
-## Current state (v0.1.8 FINAL tagged, all verified green)
+## Current state — IMPORTANT for next session
 
-- beta.2 committed content: task-first planner layout (4 UX rounds), planner in
-  main mode (`/capacity`, "Capacity Planner (beta)" nav), grooming flow,
-  release filter, story-aware search (matches story key/name too), unassigned
-  hidden by default, long-list paging/collapse, e2e data-dependent skips,
-  version bump.
-- Planner UX history (why it looks like it does): user found QA-rows layout
-  hard → pivoted to task-rows-grouped-by-story with capacity strip + bottom
-  dock → text too small → sized up (92px day cols, 13px text) → dock chip soup
-  → grouped rows → user plans story-first → dock regrouped BY STORY with
-  per-story "⚡ Plan all" (plans each subtask for its own assignee).
-- Known issues (user will fix before 0.2): Integration Plan / Team Board /
-  qaPlan are whole-doc last-write-wins; concurrent edits lose data silently.
-- 0.2.0 roadmap (agreed in product review): deployment + server-side Jira
-  token (+ login-user-overwrites-JIRA_EMAIL) → concurrency fixes → remaining
-  runtime settings (work-time). Unit tests: DONE at 0.1.8.
-- Next: **v0.1.9-beta.1 — the LAST demo version before 0.2.0** (docs/v0.1.9.md).
+- Pushed: `852de0d` = v0.1.9-beta.2 (team isolation, per-team settings,
+  capacity perf).
+- `5b58d97` (pushed, message reuses "0.1.9 beta 1") = the round below.
+- **UNCOMMITTED (2026-11-24) — beta.2 menu cleanup**: My Tasks + Team Task
+  → one **Tasks** page (`/tasks`, "My tasks only" chip = `?mine=1`);
+  Integration Plan removed (page, service, tests, `INTEGRATION_ROLES` field;
+  Firestore `integration` data + rules left alone); Inbox out of the sidebar
+  (bell "View all in Inbox"). **+ 2026-11-25 PR Review ↔ GitHub Level 1**
+  (Connect GitHub per user, live PR strip, Mark-as-Merged hint, title
+  auto-fill) + **auto Merged** (owner/reviewer board flips status via a
+  transaction; no rules change) + **Changes card** on PR detail (files +
+  diff via `/github/files`, parser `diff.js`) — `docs/PLAN-PR-GITHUB.md`. GitHub App installed
+  on the org with **All repositories**; user's `GITHUB_REPOS` is EMPTY (no
+  allowlist) — all 12 board repos load (verified by the user 2026-11-25).
+  **+ 2026-11-25 bug-hunt round** (changelog "🐛 Bug-hunt + smoothness"):
+  shared `useEscape` (top layer only), `server/guards.js` (cross-site Jira
+  writes refused, OAuth state cookie, safeReturn), toast store outside
+  React tree (`useToastState`), `refreshEvery()` (≥30s), burn cache key
+  includes `updated` (v3), Jira errors via `jiraErrorText`. KNOWN-ISSUES
+  #8 (Firebase self-sign-up — console setting for the user), #9, #10.
+  332 unit / 47 files, 31 e2e green.
+- Earlier round (now in `5b58d97`; teammates peradone/tanawat need it
+  pulled + reload for seeded TEAMS to apply):
+  1. TEAMS/TEAM_LEADS → shared Firebase config + cfgReady-gated membership
+     (+ seeded Firestore; .env.example warning)
+  2. Jira-wide @mention search in card comments (+ `jiraMentionToken`)
+  3. Responsive fixes: comment-footer flex-text, mention dropdown clipping,
+     AdfContent long-URL wrap (DX-34150)
+  4. Quick-assign SUGGESTIONS in ReassignModal (+ `fetchIssuePeople`, tests,
+     e2e check)
+  All verified green: 233 unit / 36 files, 20/20 e2e, build clean; changelog
+  `docs/v0.1.9.md` updated per change.
+- **Firestore data**: all docs team-stamped `mp` and verified (0 unstamped,
+  0 cat1); Oct-9 migration damage repaired (junk `{team:'mp'}` docs deleted,
+  real Tiering rows stamped, byte-identical verify).
+- Known issues: `docs/KNOWN-ISSUES.md` (#6 bandwidth note, #7 turning TEAMS
+  off after use merges all teams' data; whole-doc last-write-wins still open
+  for 0.2).
+- Roadmap: PLAN-ORG-SSO.md Phase A tree + server-side rules, Phase C,
+  0.2.0 = real hosting + server-side Jira token + concurrency fixes.
 
-## Env vars (in user's real .env — never splice!)
+## Env vars (user's real .env — append-only!)
 
-`JIRA_*` (base/email/token/projects APP,DX), `TEAM_EMAILS` (3 devs),
-`QA_EMAILS` (16 QAs), `BURN_STATUSES=In Dev,In Dev Testing`,
-`BURN_FINISHED_STATUSES=PR Review,Waiting for deployment,Done`,
-`QA_BURN_STATUSES=In Progress`, `QA_BURN_FINISHED_STATUSES=Done`,
-`INTEGRATION_ROLES=BE,WEB,MOB`, `REFRESH_INTERVAL`, Firebase keys,
-`POINT_FIELD`/`RELEASE_FIELD` custom field ids. All parsed in vite.config.js
-into `CFG` (src/config/appConfig.js re-exports).
-
-## THE v0.1.9 KEY FEATURE — docs/PLAN-ORG-SSO.md (read before working on it)
-
-Phases: 0) server + Atlassian SSO (OAuth 3LO, Firebase custom tokens, kills
-the env Jira token) → A) Firestore tree under teams/{slug} + membership
-rules + MP migration → B) members collection replaces TEAM_EMAILS/QA_EMAILS
-+ invites → C) admin create-team, subdomain tenancy (mp.{host}, aoa.{host}).
-ALL FOUR PHASES ship in v0.1.9, demoed locally (vite-middleware SSO,
-*.localhost subdomains); 0.2.0 = real hosting only. Read that file first;
-it has the decisions and open questions.
-
-## Added between beta.2 and the 0.1.8 final (all in docs/v0.1.8.md)
-
-- Subtask detail overlay (`IssueDetailModal` wrapping the generic StoryDetail)
-  from every subtask row; Delivery routes nest `/delivery/{story}/{subtask}`
-- Firebase **team config** (13 movable env fields, precedence Firebase > .env >
-  default, rule-4 blocking screen) + Settings editor with per-field validation
-  (`src/config/configFields.js` is THE shared field spec for vite + runtime) +
-  append-only audit log (`settings/config/history`) + localStorage-cached boot
-  with a "reload to apply" pill when stale
-- `teamMembers()` roster (TEAM_EMAILS includes self, case-insensitive dedupe)
-- Delivery: configured-prefix filter (list only; summary stays release-wide)
-- An 8-finding adversarial review round was fixed pre-release — notably: Spec
-  Wizard's ROLE_META uses live getters (module-level CFG captures BREAK the
-  config overlay — always read moved CFG fields at render/call time!)
+`JIRA_*` (url/email/token/projects APP,DX), `JIRA_TEAM_FROM`, `TEAM_EMAILS`,
+`REFRESH_INTERVAL`, `WORK_TIME`, `WORK_DAYS`, `CONFLUENCE_SPEC_SPACE`,
+`SUBTASK_PREFIX_{BE,FE,QA}`, `BURN_STATUSES`,
+`BURN_FINISHED_STATUSES`, `TEAMS`, `TEAM_LEADS` (these two now live in shared
+Firebase config — .env is just fallback), Firebase web keys,
+`GITHUB_CLIENT_ID`/`GITHUB_CLIENT_SECRET`/`GITHUB_REPOS` (server-only),
+`JIRA_POINT_FIELD`/`JIRA_RELEASE_FIELD`. Parsed in vite.config.js into `CFG`
+(src/config/appConfig.js re-exports). `FIREBASE_SERVICE_ACCOUNT` →
+serviceAccount.json (gitignored) powers SSO lookup + admin REST scripts.
 
 ## Working style that fits this user
 
-- Ship fast, verify with real screenshots, iterate until good — user says
-  "check until you think is good" and means it.
-- Lead with what changed + proof (screenshot, measured numbers). Short toasts
-  of detail after.
-- When user reports a bug, find root cause with live data before patching
-  (e.g. "no QA" rows turned out to be Atlassian email privacy, not a mapping
-  bug).
-- Always update `docs/v0.1.8.md` (or the current version's file) per change.
-- Always end with reminders if something needs user action (e.g. republish
-  firestore.rules).
+- Ship fast, verify with real screenshots (phone AND desktop), iterate until
+  good — "check until you think is good" means it.
+- Lead with what changed + proof (screenshot, measured numbers).
+- When user reports a bug, reproduce with live data and find the root cause
+  before patching (DX-34150 "responsive bug" = one unbreakable 400-char URL;
+  "member has no team field" = TEAMS missing from THEIR .env, not a race).
+- UI must look like a real product, not "AI website" — reuse the app's own
+  visual language (Avatar rows, field/line/accent tokens), no emoji-chip UI.
+- Always update the current version's changelog; end with reminders if the
+  user must act (commit/push, firestore.rules republish, teammates git pull).

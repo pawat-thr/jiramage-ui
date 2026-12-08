@@ -55,7 +55,6 @@ const resetCfg = () => {
     subtaskPrefixBe: '[BE][MP]',
     subtaskPrefixFe: '[FE][MP]',
     subtaskPrefixQa: '[QA][MP]',
-    integrationRoles: ['BE', 'WEB', 'MOB'],
     burnStatuses: ['In Dev', 'In Dev Testing'],
     burnFinishedStatuses: ['Done'],
   })
@@ -72,9 +71,9 @@ describe('applyTeamConfig — the 4 precedence rules', () => {
   })
 
   it('rule 3: empty/blank Firebase values leave the .env value standing', () => {
-    applyTeamConfig({ BURN_STATUSES: '   ', INTEGRATION_ROLES: '' })
+    applyTeamConfig({ BURN_STATUSES: '   ', SUBTASK_PREFIX_FE: '' })
     expect(CFG.burnStatuses).toEqual(['In Dev', 'In Dev Testing'])
-    expect(CFG.integrationRoles).toEqual(['BE', 'WEB', 'MOB'])
+    expect(CFG.subtaskPrefixFe).toEqual('[FE][MP]')
   })
 
   it('invalid values are skipped, not applied', () => {

@@ -47,7 +47,11 @@ export function startProfiles() {
       photos = next
       emit()
     },
-    () => {}, // offline/permission hiccup → initials fallback
+    // permission-denied (e.g. after sign-out) KILLS the listener → allow the
+    // next Avatar mount (after signing back in) to start it again
+    () => {
+      started = false
+    },
   )
 }
 

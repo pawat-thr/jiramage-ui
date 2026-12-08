@@ -41,6 +41,7 @@ vi.mock('../services/jiraApi.js', () => ({
 }))
 
 const { default: SubtaskGenPage } = await import('./SubtaskGenPage.jsx')
+const jiraApi = await import('../services/jiraApi.js')
 
 const renderPage = () =>
   render(
@@ -105,6 +106,25 @@ describe('SubtaskGenPage', () => {
     await waitFor(() =>
       expect(screen.getByRole('button', { name: /Create 1 QA subtask on/ })).toBeInTheDocument(),
     )
+  })
+
+  it('the same page linked twice (both Confluence URL forms) gives ONE row', async () => {
+    jiraApi.fetchRemoteLinks.mockResolvedValueOnce([
+      { object: { url: 'https://x.atlassian.net/wiki/pages/viewpage.action?pageId=2', title: '[R1] GRPC ReserveFooOrder' } },
+      { object: { url: 'https://x.atlassian.net/wiki/spaces/M/pages/2/R1+GRPC+ReserveFooOrder', title: '[R1] GRPC ReserveFooOrder' } },
+    ])
+    renderPage()
+    await screen.findByText('My story')
+    const tab = (r) => screen.getAllByRole('button').find((b) => b.textContent.replace(/\s/g, '').startsWith(r))
+    expect(tab('BE').textContent).toContain('1')
+  })
+
+  it('a failed story load shows Retry instead of an endless spinner', async () => {
+    jiraApi.fetchIssueDetail.mockRejectedValueOnce(new Error('HTTP 500'))
+    renderPage()
+    await screen.findByText(/Couldn't read DX-1: HTTP 500/)
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    await screen.findByText('My story')
   })
 
   it('created keys accumulate in the success card', async () => {

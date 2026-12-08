@@ -1,4 +1,7 @@
-export default function Toast({ toast }) {
+import { useToastState } from '../../hooks/useToast.js'
+
+export default function Toast() {
+  const toast = useToastState()
   if (!toast) return null
   return (
     <div

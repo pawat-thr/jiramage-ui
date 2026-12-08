@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { textToAdf, commentAdf, jiraMentionToken, MENTION_RE } from './jiraApi.js'
+import { textToAdf, commentAdf, jiraMentionToken, MENTION_RE, jiraErrorText } from './jiraApi.js'
 
 describe('jiraMentionToken (Jira-wide mention search)', () => {
   it('prefers the email username when Jira exposes the email', () => {
@@ -66,5 +66,18 @@ describe('commentAdf with images', () => {
       attrs: { layout: 'center' },
       content: [{ type: 'media', attrs: { type: 'external', url: 'https://x/att/1', alt: 'shot.png' } }],
     })
+  })
+})
+
+describe('jiraErrorText', () => {
+  it('turns Jira error JSON into the readable message', () => {
+    expect(jiraErrorText('{"errorMessages":["Issue does not exist or you do not have permission to see it."],"errors":{}}')).toBe(
+      'Issue does not exist or you do not have permission to see it.',
+    )
+    expect(jiraErrorText('{"errorMessages":[],"errors":{"summary":"Summary is required"}}')).toBe('Summary is required')
+  })
+  it('falls back to the raw text (HTML pages, plain text), capped', () => {
+    expect(jiraErrorText('<html>Bad gateway</html>')).toBe('<html>Bad gateway</html>')
+    expect(jiraErrorText('x'.repeat(500))).toHaveLength(300)
   })
 })

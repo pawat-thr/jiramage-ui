@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import crypto from 'node:crypto'
-import { Readable } from 'node:stream'
+import { Readable, pipeline } from 'node:stream'
+import { isCrossSite, stateCookie, cookieValue } from './guards.js'
 
 // Atlassian SSO (OAuth 2.0 3LO) as a Vite dev-server plugin — Phase 0 of
 // docs/PLAN-ORG-SSO.md. In 0.2.0 this same logic moves into the standalone
@@ -38,10 +39,12 @@ export default function ssoPlugin(env) {
   const sessions = new Map() // sid -> { email, accessToken, refreshToken, cloudId, customToken }
   const pendingStates = new Map() // state -> issuedAt (10-min TTL, swept on login)
   const STATE_TTL = 10 * 60 * 1000
-  const takeState = (state) => {
+  const STATE_COOKIE = 'jm_sso_st'
+  // the state must exist, be fresh, AND match this browser's cookie (login CSRF)
+  const takeState = (req, state) => {
     const at = pendingStates.get(state)
     pendingStates.delete(state)
-    return at != null && Date.now() - at < STATE_TTL
+    return at != null && Date.now() - at < STATE_TTL && cookieValue(req, STATE_COOKIE) === state
   }
 
   // No firebase-admin: the two operations we need (lookup user by email +
@@ -149,13 +152,20 @@ export default function ssoPlugin(env) {
   }
 
   const cookieSid = (req) => /(?:^|;\s*)jm_sid=([a-f0-9]+)/.exec(req.headers.cookie || '')?.[1]
-  const sessionOf = (req) => sessions.get(cookieSid(req) || '')
+  // Sessions idle for 30 days are dropped (a sweep on each sign-in), so old
+  // refresh tokens don't pile up in memory forever.
+  const SESSION_IDLE = 30 * 86400 * 1000
+  const sessionOf = (req) => {
+    const s = sessions.get(cookieSid(req) || '')
+    if (s) s.seenAt = Date.now()
+    return s
+  }
   const json = (res, status, obj) => {
     res.writeHead(status, { 'Content-Type': 'application/json' })
     res.end(JSON.stringify(obj))
   }
-  const redirect = (res, to) => {
-    res.writeHead(302, { Location: to })
+  const redirect = (res, to, headers = {}) => {
+    res.writeHead(302, { Location: to, ...headers })
     res.end()
   }
   const readBody = (req) =>
@@ -175,7 +185,11 @@ export default function ssoPlugin(env) {
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ client_id: clientId, client_secret: clientSecret, ...body }),
     })
-    if (!r.ok) throw new Error(`token exchange failed: HTTP ${r.status} ${(await r.text()).slice(0, 200)}`)
+    if (!r.ok) {
+      const err = new Error(`token exchange failed: HTTP ${r.status} ${(await r.text()).slice(0, 200)}`)
+      err.status = r.status
+      throw err
+    }
     return r.json()
   }
 
@@ -198,7 +212,7 @@ export default function ssoPlugin(env) {
   async function handleCallback(req, res, url) {
     const code = url.searchParams.get('code')
     const state = url.searchParams.get('state')
-    if (!code || !takeState(state)) return redirect(res, '/login?sso_error=bad_state')
+    if (!code || !takeState(req, state)) return redirect(res, '/login?sso_error=bad_state')
     try {
       const t = await tokenRequest({
         grant_type: 'authorization_code',
@@ -227,8 +241,12 @@ export default function ssoPlugin(env) {
       const fbUser = await firebaseUserByEmail(email)
       if (!fbUser)
         return redirect(res, `/login?sso_error=${encodeURIComponent(`${email} is not invited (no Firebase user)`)}`)
+      // one session per browser: replace this browser's previous one; sweep idle
+      sessions.delete(cookieSid(req) || '')
+      for (const [k, s] of sessions) if (Date.now() - (s.seenAt || 0) > SESSION_IDLE) sessions.delete(k)
       const sid = crypto.randomBytes(24).toString('hex')
       sessions.set(sid, {
+        seenAt: Date.now(),
         email,
         uid: fbUser.localId,
         accessToken: t.access_token,
@@ -265,11 +283,16 @@ export default function ssoPlugin(env) {
       // access token expired (1h) → refresh (rotating) and retry once
       try {
         await refreshSession(sess)
-        r = await fetch(upstream, { method: req.method, headers: fwdHeaders(sess.accessToken), body })
-      } catch {
-        sessions.delete(cookieSid(req) || '')
-        return json(res, 401, { error: 'session expired — sign in again' })
+      } catch (e) {
+        // only a REJECTED refresh token ends the session — a network blip
+        // to auth.atlassian.com must not log the user out
+        if (e.status >= 400 && e.status < 500) {
+          sessions.delete(cookieSid(req) || '')
+          return json(res, 401, { error: 'session expired — sign in again' })
+        }
+        return json(res, 502, { error: 'Atlassian unreachable — try again' })
       }
+      r = await fetch(upstream, { method: req.method, headers: fwdHeaders(sess.accessToken), body })
     }
     if ([401, 403, 404].includes(r.status) && path.startsWith('/wiki/') && env.JIRA_TOKEN) {
       // Confluence scopes can lag behind the OAuth app config — fall back to
@@ -278,14 +301,22 @@ export default function ssoPlugin(env) {
     }
     // replay the headers media/download rendering depends on, and STREAM the
     // body (attachments can be large — never double-buffer them)
+    // fetch() already DECOMPRESSED a gzip/br body — its upstream
+    // content-length is the compressed size, so replaying it would truncate
+    // the response (and poison the keep-alive socket)
+    const decoded = Boolean(r.headers.get('content-encoding'))
     const hdrs = {}
     for (const k of ['content-type', 'content-disposition', 'content-length', 'accept-ranges', 'content-range', 'etag', 'cache-control']) {
+      if (k === 'content-length' && decoded) continue
       const v = r.headers.get(k)
       if (v) hdrs[k] = v
     }
     res.writeHead(r.status, hdrs)
     if (!r.body) return res.end()
-    Readable.fromWeb(r.body).pipe(res)
+    // pipeline: an upstream drop mid-body ends THIS response instead of an
+    // unhandled stream error killing the dev server; a client abort cancels
+    // the upstream download
+    pipeline(Readable.fromWeb(r.body), res, () => {})
   }
 
   return {
@@ -301,6 +332,12 @@ export default function ssoPlugin(env) {
               jiraToken: Boolean(env.JIRA_TOKEN),
             })
           }
+          // Jira writes only from the app itself (SSO on OR off): another site
+          // or another localhost port must not POST to Jira as you — the env
+          // proxy strips Origin and sends X-Atlassian-Token: no-check, so
+          // Jira's own XSRF guard can't catch it. Reads stay open.
+          if (url.pathname.startsWith('/jira/') && !['GET', 'HEAD', 'OPTIONS'].includes(req.method) && isCrossSite(req))
+            return json(res, 403, { error: 'cross-site request refused' })
           if (!enabled) return next()
           if (url.pathname === '/auth/login') {
             for (const [st, at] of pendingStates) {
@@ -317,7 +354,9 @@ export default function ssoPlugin(env) {
               response_type: 'code',
               prompt: 'consent',
             })
-            return redirect(res, `https://auth.atlassian.com/authorize?${q}`)
+            return redirect(res, `https://auth.atlassian.com/authorize?${q}`, {
+              'Set-Cookie': stateCookie(STATE_COOKIE, state, '/auth/callback'),
+            })
           }
           if (url.pathname === '/auth/callback') return await handleCallback(req, res, url)
           if (url.pathname === '/auth/session') {

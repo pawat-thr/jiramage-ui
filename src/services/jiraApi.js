@@ -1,5 +1,20 @@
 import { CFG, teamMembers } from '../config/appConfig.js'
 
+// Jira's error JSON → the human part ({"errorMessages":["Issue does not
+// exist…"],"errors":{"summary":"…"}} → "Issue does not exist…; …").
+// Keeps the "HTTP <status>: " prefix callers match on.
+export function jiraErrorText(text) {
+  try {
+    const j = JSON.parse(text)
+    const parts = [...(j.errorMessages || []), ...Object.values(j.errors || {})].filter((s) => typeof s === 'string')
+    if (parts.length) return parts.join('; ').slice(0, 300)
+    if (typeof j.error === 'string') return j.error.slice(0, 300)
+  } catch {
+    // not JSON (HTML error page, plain text)
+  }
+  return String(text || '').slice(0, 300)
+}
+
 // All requests go through the Vite dev-server proxy at /jira, which injects
 // the Basic-auth header from .env — the token never reaches the browser.
 async function jira(path, { method = 'GET', body } = {}) {
@@ -8,10 +23,7 @@ async function jira(path, { method = 'GET', body } = {}) {
     headers: body ? { 'Content-Type': 'application/json' } : undefined,
     body: body ? JSON.stringify(body) : undefined,
   })
-  if (!res.ok) {
-    const text = await res.text()
-    throw new Error(`HTTP ${res.status}: ${text.slice(0, 300)}`)
-  }
+  if (!res.ok) throw new Error(`HTTP ${res.status}: ${jiraErrorText(await res.text())}`)
   if (res.status === 204) return null
   const text = await res.text()
   return text ? JSON.parse(text) : null
@@ -34,6 +46,23 @@ async function searchAll(jql, fields) {
 
 const quote = (arr) => arr.map((s) => `"${s}"`).join(',')
 
+// Chunked JQL lookups, at most 4 in flight (results keep chunk order) —
+// sequential chunks made a big release's Delivery load N round trips long.
+async function chunkedSearch(keys, size, jqlOf, fields) {
+  const chunks = []
+  for (let i = 0; i < keys.length; i += size) chunks.push(keys.slice(i, i + size))
+  const out = new Array(chunks.length)
+  let next = 0
+  const worker = async () => {
+    while (next < chunks.length) {
+      const i = next++
+      out[i] = await searchAll(jqlOf(chunks[i]), fields)
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(4, chunks.length) }, worker))
+  return out.flat()
+}
+
 function projectFilter() {
   if (!CFG.projects.length) return ''
   return `project in (${quote(CFG.projects)}) AND `
@@ -42,7 +71,7 @@ function projectFilter() {
 export function fetchMyIssues() {
   return searchAll(
     projectFilter() + 'assignee = currentUser() ORDER BY key DESC',
-    ['summary', 'status', 'priority', 'assignee', 'issuetype', 'parent', CFG.pointField],
+    ['summary', 'status', 'priority', 'assignee', 'issuetype', 'parent', 'updated', CFG.pointField],
   )
 }
 
@@ -74,7 +103,7 @@ export function fetchTeamIssues() {
   const jql =
     projectFilter() +
     `assignee in (${quote(emails)}) AND created >= "${CFG.teamFrom}" ORDER BY key DESC`
-  return searchAll(jql, ['summary', 'status', 'priority', 'assignee', 'issuetype', 'parent', CFG.pointField])
+  return searchAll(jql, ['summary', 'status', 'priority', 'assignee', 'issuetype', 'parent', 'updated', CFG.pointField])
 }
 
 // Full detail for one issue: description, people, dates, labels, subtasks, comments.
@@ -141,19 +170,8 @@ export function fetchSubtasks(parentKey) {
 }
 
 // Subtasks for MANY parents at once (Delivery Tracking) — chunked JQL queries.
-export async function fetchSubtasksForParents(parentKeys) {
-  const out = []
-  for (let i = 0; i < parentKeys.length; i += 50) {
-    const chunk = parentKeys.slice(i, i + 50)
-    const res = await searchAll(`parent in (${chunk.join(',')})`, [
-      'summary',
-      'status',
-      'parent',
-      CFG.pointField,
-    ])
-    out.push(...res)
-  }
-  return out
+export function fetchSubtasksForParents(parentKeys) {
+  return chunkedSearch(parentKeys, 50, (c) => `parent in (${c.join(',')})`, ['summary', 'status', 'parent', CFG.pointField])
 }
 
 export function searchUsers(query) {
@@ -283,13 +301,8 @@ export function fetchRemoteLinks(key) {
 }
 
 // Bulk-fetch descriptions for a set of issue keys (for spec-link extraction).
-export async function fetchDescriptionsForKeys(keys) {
-  const out = []
-  for (let i = 0; i < keys.length; i += 50) {
-    const chunk = keys.slice(i, i + 50)
-    out.push(...(await searchAll(`key in (${quote(chunk)})`, ['description'])))
-  }
-  return out
+export function fetchDescriptionsForKeys(keys) {
+  return chunkedSearch(keys, 50, (c) => `key in (${quote(c)})`, ['description'])
 }
 
 // ---- Subtask Gen (beta) ----
@@ -304,8 +317,10 @@ export async function fetchPageSpaces(pageIds) {
         try {
           const c = await jira(`/wiki/rest/api/content/${id}?expand=space`)
           spaceCache.set(id, c.space?.key || '')
-        } catch {
-          spaceCache.set(id, '') // page gone/no access → treated as "no space"
+        } catch (e) {
+          // page gone/no access → "no space" for good; anything else (429,
+          // network, 5xx) stays uncached so the next look retries
+          if (/^HTTP (403|404)\b/.test(e.message)) spaceCache.set(id, '')
         }
       }),
     )
@@ -330,7 +345,8 @@ export async function resolveAccountIds(emails) {
           const users = await jira(`/rest/api/3/user/search?query=${encodeURIComponent(email)}`)
           accountCache.set(email, users?.[0]?.accountId || null)
         } catch {
-          accountCache.set(email, null)
+          // transient failure: NOT cached — otherwise generated subtasks stay
+          // unassigned until a reload
         }
       }),
     )
@@ -383,6 +399,6 @@ export function fetchUnassignedIssues() {
     projectFilter() +
     `assignee is EMPTY AND issuetype in subtaskIssueTypes() AND statusCategory != Done` +
     ` AND created >= "${CFG.teamFrom}" ORDER BY key DESC`
-  return searchAll(jql, ['summary', 'status', 'priority', 'assignee', 'issuetype', 'parent', CFG.pointField])
+  return searchAll(jql, ['summary', 'status', 'priority', 'assignee', 'issuetype', 'parent', 'updated', CFG.pointField])
 }
 

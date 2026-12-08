@@ -98,7 +98,10 @@ export default function LabelForm({ labels, tasks, onClose, onCreate, onRename, 
                         onChange={(e) => setEditName(e.target.value)}
                         onKeyDown={(e) => {
                           if (e.key === 'Enter') saveRename(l)
-                          if (e.key === 'Escape') setEditingId(null)
+                          if (e.key === 'Escape') {
+                            e.preventDefault() // cancel the rename, keep the modal open
+                            setEditingId(null)
+                          }
                         }}
                       />
                       <button

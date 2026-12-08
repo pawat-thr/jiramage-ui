@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
+import { useEscape } from '../../hooks/useEscape.js'
 import StoryDetail from '../story/StoryDetail.jsx'
 
 // Full issue detail (the same page as the story view) in an overlay — used
@@ -9,11 +10,7 @@ export default function IssueDetailModal({ issueKey, onClose }) {
   const [stack, setStack] = useState([issueKey])
   const current = stack[stack.length - 1]
 
-  useEffect(() => {
-    const onKey = (e) => e.key === 'Escape' && onClose()
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onClose])
+  useEscape(onClose)
 
   return (
     <div

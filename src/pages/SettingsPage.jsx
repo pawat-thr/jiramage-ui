@@ -689,7 +689,7 @@ export default function SettingsPage({ onNotify, user }) {
               ? `Team ${activeTeamSlug().toUpperCase()}'s own template — every team keeps its own.`
               : 'Shared with the whole team — everyone generates prompts from this template.'
             : 'Saved to this browser (no Firebase configured).'}{' '}
-          Use the ⚡ Prompt button on My Tasks / Team Task cards that have a Spec link.
+          Use the ⚡ Prompt button on Tasks cards that have a Spec link.
         </p>
         <PromptTemplate onNotify={onNotify} />
       </Section>

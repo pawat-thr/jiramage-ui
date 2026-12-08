@@ -51,10 +51,14 @@ export function pruneOldNotifications(items, days = PRUNE_AFTER_DAYS) {
   return batch.commit().then(() => old.length)
 }
 
-export function markAllRead(ids) {
-  const batch = writeBatch(db)
-  for (const id of ids) batch.update(notifDoc(id), { read: true })
-  return batch.commit()
+// Firestore caps a batch at 500 writes — chunk so 600 unread still works.
+export async function markAllRead(ids) {
+  const all = [...(ids || [])]
+  for (let i = 0; i < all.length; i += 450) {
+    const batch = writeBatch(db)
+    for (const id of all.slice(i, i + 450)) batch.update(notifDoc(id), { read: true })
+    await batch.commit()
+  }
 }
 
 // One notification per recipient (self excluded), written in a single batch.

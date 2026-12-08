@@ -57,9 +57,11 @@ try {
   ok('dashboard loads with data', true)
   const nav = await page.evaluate(() => [...document.querySelectorAll('nav button')].map((b) => b.textContent.trim()))
   ok('individual nav: no firebase pages', !nav.some((t) => /Team Board|PR Review|Inbox/.test(t)))
+  ok('nav: one Tasks menu (no My Tasks / Team Task / Integration Plan)',
+    nav.includes('Tasks') && !nav.some((t) => /My Tasks|Team Task|Integration/.test(t)))
 
-  // ---- my tasks / team task ----
-  for (const path of ['/my-tasks', '/team-task']) {
+  // ---- tasks (team view + "My tasks only") ----
+  for (const path of ['/tasks', '/tasks?mine=1']) {
     await page.goto(BASE + path, { waitUntil: 'networkidle0' })
     // data-dependent: an empty result set (e.g. no active tasks assigned to me) still passes
     await page.waitForFunction(
@@ -70,6 +72,19 @@ try {
     )
     ok(`${path} table renders`, true)
   }
+  ok('tasks: ?mine=1 shows the toggle ON', await page.evaluate(() =>
+    [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'My tasks only')
+      ?.getAttribute('aria-pressed') === 'true'))
+  // legacy addresses land on the merged page
+  await page.goto(BASE + '/my-tasks', { waitUntil: 'networkidle0' })
+  await sleep(300)
+  ok('legacy /my-tasks → /tasks?mine=1', new URL(page.url()).pathname + new URL(page.url()).search === '/tasks?mine=1')
+  await page.goto(BASE + '/team-task', { waitUntil: 'networkidle0' })
+  await sleep(300)
+  ok('legacy /team-task → /tasks', new URL(page.url()).pathname === '/tasks' && !new URL(page.url()).search)
+  await page.evaluate(() => [...document.querySelectorAll('button')].find((b) => b.textContent.trim() === 'My tasks only')?.click())
+  await sleep(300)
+  ok('tasks: toggle writes ?mine=1', new URL(page.url()).search === '?mine=1')
 
   // spec chip + prompt popup (needs at least one matching subtask).
   // Data-dependent: chips only exist on SUBTASK rows (↳ parent line) — with no
@@ -150,8 +165,8 @@ try {
   )
   ok('capacity: button fetches unassigned on demand', true)
 
-  // ---- subtask detail overlay (from team task) ----
-  await page.goto(BASE + '/team-task', { waitUntil: 'networkidle0' })
+  // ---- subtask detail overlay (from the tasks page, team view) ----
+  await page.goto(BASE + '/tasks', { waitUntil: 'networkidle0' })
   await sleep(1200)
   const hasDetailRow = await page.evaluate(() => !!document.querySelector('table tbody td button'))
   if (!hasDetailRow) {
@@ -199,10 +214,43 @@ try {
   await page.goto(BASE + '/inbox', { waitUntil: 'networkidle0' })
   await sleep(500)
   ok('hidden route redirects home', new URL(page.url()).pathname === '/')
+  await page.goto(BASE + '/integration', { waitUntil: 'networkidle0' })
+  await sleep(500)
+  ok('removed Integration Plan route redirects home', new URL(page.url()).pathname === '/')
+
+  // ---- Jira proxy: writes only from the app itself ----
+  // A READ-ONLY endpoint (search is a POST) — even if the guard ever broke,
+  // nothing would be written to Jira.
+  const xsJira = await fetch(BASE + '/jira/rest/api/3/search/jql', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: 'https://evil.example', 'Sec-Fetch-Site': 'cross-site' },
+    body: JSON.stringify({ jql: 'key = NONE-1', maxResults: 1 }),
+  })
+  ok('jira proxy: cross-site POST refused (403)', xsJira.status === 403)
+
+  // ---- GitHub connect (server routes only — nothing is sent to GitHub) ----
+  const ghStatus = await (await fetch(BASE + '/github/status')).json()
+  ok('github: status answers without secrets',
+    typeof ghStatus.configured === 'boolean' && ghStatus.connected === false && !('clientSecret' in ghStatus))
+  if (ghStatus.configured) {
+    const noSess = await fetch(BASE + '/github/prs', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"urls":[]}',
+    })
+    ok('github: PR data needs a GitHub sign-in (401)', noSess.status === 401)
+    const xo = await fetch(BASE + '/github/prs', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', Origin: 'https://evil.example' }, body: '{"urls":[]}',
+    })
+    ok('github: cross-origin POST refused (403)', xo.status === 403)
+    const login = await fetch(BASE + '/github/login?return=/pr-review', { redirect: 'manual' })
+    const loc = login.headers.get('location') || ''
+    ok('github: Connect goes to GitHub authorize (or explains a setup error)',
+      login.status === 302 && (loc.startsWith('https://github.com/login/oauth/authorize?') || loc.includes('github_error=')))
+    if (ghStatus.configError) console.log('  [note] github config:', ghStatus.configError)
+  } else console.log('  [skip] github: not configured in .env')
 
   // ---- responsive: table scrolls sideways on phone ----
   await page.setViewport({ width: 390, height: 844, isMobile: true, hasTouch: true })
-  await page.goto(BASE + '/team-task', { waitUntil: 'networkidle0' })
+  await page.goto(BASE + '/tasks', { waitUntil: 'networkidle0' })
   // data-dependent: an empty result set still renders (and still must not overflow)
   await page.waitForFunction(
     () =>

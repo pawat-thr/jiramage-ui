@@ -32,7 +32,13 @@ export function useAuth() {
       // Firebase can restore a persisted user from IndexedDB before an async
       // status probe lands, and the env-allowlist guard below must never run
       // against an SSO user.
-      const ssoMode = (await ssoStatus()).sso
+      let status = await ssoStatus()
+      if (status.unknown) {
+        // probe failed (dev-server restart / HMR blip) — one quick retry
+        await new Promise((r) => setTimeout(r, 1500))
+        status = await ssoStatus()
+      }
+      const ssoMode = status.sso
       setSso(ssoMode)
       // SSO mode: no Firebase user yet -> try the server session once (the
       // OAuth callback leaves a custom token waiting). Whitelist = the email
@@ -55,7 +61,9 @@ export function useAuth() {
       }
       // Defense in depth (password mode only): the env allowlist. In SSO
       // mode the server already checked the Firebase-user whitelist.
-      if (u && !ssoMode && !isAllowed(u.email)) {
+      // Unknown mode (probe still failing) → don't sign anyone out on a guess:
+      // an SSO user is often NOT in the local env allowlist.
+      if (u && !ssoMode && !status.unknown && !isAllowed(u.email)) {
         setError('This account is not on the team allowlist.')
         try {
           await logout()

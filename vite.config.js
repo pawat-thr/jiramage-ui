@@ -5,6 +5,7 @@ import { execSync } from 'node:child_process'
 import { readFileSync } from 'node:fs'
 import { parseInterval, list, DEFAULT_WORK_TIME, DEFAULT_WORK_DAYS } from './src/config/configFields.js'
 import ssoPlugin from './server/ssoPlugin.js'
+import githubPlugin from './server/githubPlugin.js'
 
 // Short git commit hash for the build code (Minecraft-snapshot style),
 // e.g. v0.1.7+a3f9c2d. Falls back to "dev" outside a git checkout.
@@ -38,7 +39,7 @@ export default defineConfig(({ mode }) => {
       : null
 
   return {
-    plugins: [react(), tailwindcss(), ssoPlugin(env)],
+    plugins: [react(), tailwindcss(), ssoPlugin(env), githubPlugin(env)],
     define: {
       __APP_VERSION__: JSON.stringify(appVersion),
       // Non-secret config only — the token stays inside the dev-server proxy.
@@ -74,10 +75,6 @@ export default defineConfig(({ mode }) => {
         burnStatuses: list(env.BURN_STATUSES).length
           ? list(env.BURN_STATUSES)
           : ['In Dev', 'In Dev Testing'],
-        // Integration Plan: one target-date column per role.
-        integrationRoles: list(env.INTEGRATION_ROLES).length
-          ? list(env.INTEGRATION_ROLES)
-          : ['BE', 'WEB', 'MOB'],
       }),
     },
     build: {

@@ -17,12 +17,15 @@ export default function DashboardPage({ teamIssues, myIssues, onRefresh, refresh
   const types = useMemo(() => typeStats(teamIssues || []), [teamIssues])
   const subtaskRows = useMemo(() => activeSubtaskPoints(teamIssues || [], memberEmails), [teamIssues, memberEmails])
   // Per-member dev burn: sum burned vs estimated points of their in-dev cards.
-  const burn = useBurn(teamIssues || [], burnStatuses ? { statuses: burnStatuses } : {})
+  const burn = useBurn(teamIssues, burnStatuses ? { statuses: burnStatuses } : {})
   const memberBurn = useMemo(() => {
     const map = {}
     for (const iss of teamIssues || []) {
       const b = burn[iss.key]
       if (!b) continue
+      // subtasks only — a Story "In Progress" would add weeks of burn against
+      // an estimate its subtasks already carry (same rule as the Load bar)
+      if ((iss.fields.issuetype?.hierarchyLevel ?? 0) >= 0) continue
       const a = iss.fields.assignee
       const key = a?.emailAddress || a?.displayName || 'unassigned'
       const m = (map[key] ||= { burned: 0, estimate: 0 })

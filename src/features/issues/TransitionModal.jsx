@@ -9,29 +9,53 @@ const optionBtn =
 
 export default function TransitionModal({ issue, onClose, onDone, onError }) {
   const [transitions, setTransitions] = useState(null)
+  const [failed, setFailed] = useState(false)
+  const [busy, setBusy] = useState(null) // transition id being applied
 
   useEffect(() => {
-    fetchTransitions(issue.key).then(setTransitions).catch(onError)
+    let on = true
+    setTransitions(null)
+    setFailed(false)
+    fetchTransitions(issue.key)
+      .then((t) => on && setTransitions(t))
+      .catch((err) => {
+        if (!on) return
+        setFailed(true) // no endless spinner
+        onError(err)
+      })
+    return () => {
+      on = false
+    }
   }, [issue.key])
 
   const pick = async (t) => {
+    if (busy) return // a double-click must not move the card twice
+    setBusy(t.id)
     try {
       await doTransition(issue.key, t.id)
       onDone(`${issue.key} moved to ${t.name}`)
     } catch (err) {
       onError(err)
+      setBusy(null)
     }
   }
 
   return (
     <ModalShell title={`Move ${issue.key}`} subtitle={issue.fields.summary} onClose={onClose}>
-      {transitions === null ? (
+      {failed ? (
+        <div className={emptyState}>Couldn't load transitions — close and try again.</div>
+      ) : transitions === null ? (
         <Spinner label="" className="py-6" />
       ) : (
         <div className="grid max-h-[300px] gap-1.5 overflow-y-auto">
           {transitions.map((t) => (
-            <button key={t.id} className={optionBtn} onClick={() => pick(t)}>
-              {t.name}
+            <button
+              key={t.id}
+              className={`${optionBtn} disabled:cursor-default disabled:opacity-60`}
+              disabled={!!busy}
+              onClick={() => pick(t)}
+            >
+              {busy === t.id ? `Moving to ${t.name}…` : t.name}
             </button>
           ))}
           {!transitions.length && <div className={emptyState}>No transitions available.</div>}
